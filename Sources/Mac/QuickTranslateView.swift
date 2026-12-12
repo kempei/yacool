@@ -87,16 +87,17 @@ struct QuickTranslateView: View {
         case .translating, .done:
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if quick.translatedText.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("翻訳しています…").foregroundStyle(.secondary)
+                    if let document = quick.document {
+                        TranslationDocumentView(document: document, fontSize: 15)
+                        if let error = document.errorMessage {
+                            HStack(spacing: 8) {
+                                Label(error, systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(.red)
+                                Button("再試行") { quick.switchEngine(quick.engine) }
+                                    .buttonStyle(.borderless)
+                            }
+                            .font(.caption)
                         }
-                    } else {
-                        Text(quick.translatedText)
-                            .font(.system(size: 15))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if !quick.sourceText.isEmpty {
                         DisclosureGroup("原文", isExpanded: $showOriginal) {
@@ -119,20 +120,37 @@ struct QuickTranslateView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            if quick.phase == .translating {
+            if quick.document?.isTranslating == true {
                 ProgressView().controlSize(.small)
             }
-            if quick.truncated {
-                Label("先頭 \(AppModel.maxCharacters) 文字まで", systemImage: "scissors")
+            if let document = quick.document {
+                RemainingChunksNote(document: document)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
-            if quick.failedPieces > 0 {
-                Label("\(quick.failedPieces) か所は原文のまま", systemImage: "exclamationmark.triangle")
+            if let failed = quick.document?.failedPieces, failed > 0 {
+                Label("\(failed) か所は原文のまま", systemImage: "exclamationmark.triangle")
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }
             Spacer()
+            if quick.engine == .api {
+                APIUsageBadge(ledger: quick.apiUsage, compact: true)
+            }
+            Menu {
+                Picker("翻訳方法", selection: Binding(get: { quick.engine }, set: { quick.switchEngine($0) })) {
+                    ForEach(EngineKind.allCases) { kind in
+                        Label(kind.displayName, systemImage: kind.systemImage).tag(kind)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label(quick.engine.displayName, systemImage: quick.engine.systemImage)
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("翻訳方法を切り替えて訳し直す")
             Button {
                 quick.reread()
             } label: {

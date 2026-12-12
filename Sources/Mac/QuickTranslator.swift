@@ -19,11 +19,12 @@ final class QuickTranslator {
     private(set) var phase: Phase = .idle
     private(set) var screenText: ScreenText?
     private(set) var sourceText = ""
-    private(set) var translatedText = ""
-    private(set) var truncated = false
-    private(set) var failedPieces = 0
+    /// 訳文 (区画に分けて訳す。API なら表示している部分だけ)
+    private(set) var document: TranslationDocument?
     private(set) var languages: (source: String?, target: String)?
     private(set) var needsPermission = false
+    /// このパネルで使っている翻訳方法 (ショートカットを押すたびに設定の既定に戻る)
+    private(set) var engine: EngineKind = .local
 
     // 設定
     var isEnabled: Bool { didSet { save(); applyShortcut() } }
@@ -31,6 +32,8 @@ final class QuickTranslator {
     private(set) var registrationFailed = false
 
     private let model: AppModel
+    /// API の料金の目安
+    var apiUsage: PlamoUsageLedger { model.apiUsage }
     private var hotKey: HotKey?
     private var panel: QuickTranslatePanel?
     private var task: Task<Void, Never>?
@@ -78,6 +81,7 @@ final class QuickTranslator {
         let me = ProcessInfo.processInfo.processIdentifier
         var target = NSWorkspace.shared.frontmostApplication
         if target?.processIdentifier == me { target = lastExternalApp }
+        engine = model.defaultEngine(for: .quick)
         showPanel()
         guard let target else {
             phase = .failed("翻訳するアプリが見つかりませんでした。")
@@ -96,13 +100,22 @@ final class QuickTranslator {
         read(from: app)
     }
 
+    /// 翻訳方法を切り替えて、読み取った文章を訳し直す
+    func switchEngine(_ kind: EngineKind) {
+        engine = kind
+        guard let screen = screenText else { return }
+        task?.cancel()
+        generation += 1
+        translate(screen)
+    }
+
     private func read(from app: NSRunningApplication) {
         task?.cancel()
         generation += 1
         let current = generation
         needsPermission = false
-        failedPieces = 0
-        translatedText = ""
+        document?.cancel()
+        document = nil
 
         guard ScreenTextReader.isTrusted else {
             ScreenTextReader.requestTrust()
@@ -128,53 +141,36 @@ final class QuickTranslator {
                 self.needsPermission = (error as? ScreenTextError).map { if case .notTrusted = $0 { true } else { false } } ?? false
                 self.phase = .failed(error.localizedDescription)
             case .success(let screen):
-                await self.translate(screen, generation: current)
+                self.translate(screen)
             }
         }
     }
 
-    private func translate(_ screen: ScreenText, generation current: Int) async {
+    private func translate(_ screen: ScreenText) {
+        document?.cancel()
+        document = nil
         screenText = screen
-        let (text, cut) = Self.limit(screen.text, to: AppModel.maxCharacters)
+        let text = screen.text
         sourceText = text
-        truncated = cut
         guard TextSanitizer.hasTranslatableText(text) else {
             phase = .failed("翻訳できる文章が見つかりませんでした。")
             return
         }
-        let preview = model.makeRequest(text: text, source: nil).request
-        languages = (preview.source, preview.target)
-        phase = .translating
         do {
-            let (outcome, _) = try await model.translateDetached(text) { [weak self] partial in
-                Task { @MainActor in
-                    guard let self, self.generation == current else { return }
-                    self.translatedText = partial
-                }
-            }
-            guard generation == current else { return }
-            translatedText = outcome.text
-            failedPieces = outcome.failedPieces
+            let translator = try model.engine(engine)
+            let next = model.makeDocument(text: text, engine: translator, kind: engine, source: nil)
+            languages = (next.request.source, next.request.target)
+            document = next
             phase = .done
-        } catch is CancellationError {
-            return
+            next.start()
         } catch {
-            guard generation == current else { return }
             phase = .failed(error.localizedDescription)
         }
     }
 
-    /// 長い文章は段落の切れ目で上限までに切る
-    static func limit(_ text: String, to maxCharacters: Int) -> (String, Bool) {
-        guard text.count > maxCharacters else { return (text, false) }
-        let head = String(text.prefix(maxCharacters))
-        if let cut = head.range(of: "\n", options: .backwards), head.distance(from: head.startIndex, to: cut.lowerBound) > maxCharacters / 2 {
-            return (String(head[..<cut.lowerBound]), true)
-        }
-        return (head, true)
-    }
-
     // MARK: - 操作
+
+    var translatedText: String { document?.translatedText ?? "" }
 
     func copyTranslation() {
         NSPasteboard.general.clearContents()
@@ -201,6 +197,7 @@ final class QuickTranslator {
 
     func closePanel() {
         task?.cancel()
+        document?.cancel()
         generation += 1
         panel?.orderOut(nil)
     }

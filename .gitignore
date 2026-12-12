@@ -4,3 +4,4 @@ Vendor/
 DerivedData/
 .DS_Store
 xcuserdata/
+.env

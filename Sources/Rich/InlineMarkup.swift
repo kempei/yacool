@@ -295,15 +295,21 @@ struct RichPlan: @unchecked Sendable {
 
     /// 訳文の行から SwiftUI 表示用の文字列を作る。生成途中の訳文にも使える
     func render(_ outputs: [String], partial: Bool = false) -> AttributedString {
+        render(outputs, lines: lines.indices)
+    }
+
+    /// 一部の行だけを組み立てる。outputs は range の先頭の行から順に並べた訳文
+    func render(_ outputs: [String], lines range: Range<Int>) -> AttributedString {
         var result = AttributedString()
-        for (index, line) in lines.enumerated() {
-            if index > 0 { result += AttributedString("\n") }
+        for (offset, index) in range.enumerated() {
+            let line = lines[index]
+            if offset > 0 { result += AttributedString("\n") }
             if line.leading.length > 0 {
                 var leading = AttributedString(line.leading.string)
                 Self.apply(line.base.merged(over: Self.style(of: line.leading.attributes(at: 0, effectiveRange: nil))), to: &leading)
                 result += leading
             }
-            let output = index < outputs.count ? outputs[index] : ""
+            let output = offset < outputs.count ? outputs[offset] : ""
             let runs = PlaceholderTags.parse(output, known: Set(line.styles.keys), lenient: true)
                 ?? [PlaceholderTags.Run(text: PlaceholderTags.strip(output), ids: [])]
             for run in runs {

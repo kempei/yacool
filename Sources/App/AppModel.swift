@@ -8,7 +8,7 @@ import AppKit
 
 enum QuickTranslateError: Error, LocalizedError {
     case modelNotReady
-    var errorDescription: String? { "翻訳モデルを読み込み中です。少し待ってからもう一度お試しください。" }
+    var errorDescription: String? { "端末内の翻訳モデルを読み込み中です。少し待ってからもう一度お試しください。" }
 }
 
 /// 画面全体の状態。入力・言語設定・翻訳の実行とエンジンの読み込みを持つ。
@@ -23,14 +23,16 @@ final class AppModel {
     private(set) var sourceDocument: NSAttributedString?
     /// 入力欄の内容をモデル側から置き換えた回数。入力欄はこれが変わったら内容を取り直す
     private(set) var sourceRevision = 0
-    private(set) var translatedText = ""
-    /// 書式付きの訳文 (原文が書式付きのとき)
-    private(set) var translatedRich: AttributedString?
-    private var richResult: (plan: RichPlan, outputs: [String])?
-    private(set) var isTranslating = false
-    private(set) var failedPieces = 0
-    private(set) var errorMessage: String?
+    /// 訳文 (区画に分けて訳す)。入力が空なら nil
+    private(set) var document: TranslationDocument?
+    /// 翻訳を始められなかった理由 (API キー未設定など)
+    private var setupError: String?
     private(set) var detectedSource: String?
+
+    var translatedText: String { document?.translatedText ?? "" }
+    var isTranslating: Bool { document?.isTranslating ?? false }
+    var failedPieces: Int { document?.failedPieces ?? 0 }
+    var errorMessage: String? { setupError ?? document?.errorMessage }
 
     // 言語
     /// nil なら自動検出
@@ -60,12 +62,34 @@ final class AppModel {
     }
     private(set) var engineState: EngineState = .idle
     private var translator: Translator?
+
+    /// 用途ごとの既定の翻訳方法
+    private(set) var defaultEngines: [TranslationPurpose: EngineKind] = [:]
+    /// メイン画面で今使っている翻訳方法 (起動時と既定を変えたときに既定に戻る)
+    var textEngine: EngineKind = .local { didSet { if textEngine != oldValue { retranslate() } } }
+
+    // PLaMo API
+    var apiModel: PlamoAPIModel {
+        didSet {
+            UserDefaults.standard.set(apiModel.rawValue, forKey: "plamoAPIModel")
+            apiTranslator = nil
+            if textEngine == .api { retranslate() }
+        }
+    }
+    private(set) var hasAPIKey = false
+    private var apiTranslator: APITranslator?
+    /// API の使用量と料金の目安
+    let apiUsage = PlamoUsageLedger()
+
+    /// API の使用量を記録する (別スレッドから呼ばれる)
+    private var usageRecorder: @Sendable (PlamoUsageEvent) -> Void {
+        let ledger = apiUsage
+        return { event in Task { @MainActor in ledger.record(event) } }
+    }
     private var translationTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     /// 古い翻訳の途中経過が新しい結果を上書きしないための世代番号
     private var generation = 0
-
-    static let maxCharacters = 5000
 
     init() {
         let defaults = UserDefaults.standard
@@ -80,7 +104,68 @@ final class AppModel {
         } else {
             glossary = []
         }
+        apiModel = defaults.string(forKey: "plamoAPIModel").flatMap(PlamoAPIModel.init(rawValue:)) ?? .trial
+        for purpose in TranslationPurpose.allCases {
+            defaultEngines[purpose] = defaults.string(forKey: purpose.defaultsKey).flatMap(EngineKind.init(rawValue:)) ?? .local
+        }
+        textEngine = defaultEngines[.text] ?? .local
+        hasAPIKey = APIKeyStore.load() != nil
     }
+
+    // MARK: - 翻訳方法
+
+    func defaultEngine(for purpose: TranslationPurpose) -> EngineKind {
+        defaultEngines[purpose] ?? .local
+    }
+
+    func setDefaultEngine(_ kind: EngineKind, for purpose: TranslationPurpose) {
+        defaultEngines[purpose] = kind
+        UserDefaults.standard.set(kind.rawValue, forKey: purpose.defaultsKey)
+        if purpose == .text { textEngine = kind }
+    }
+
+    /// API キーを保存する (空なら削除)
+    func setAPIKey(_ key: String) throws {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            APIKeyStore.delete()
+        } else {
+            try APIKeyStore.save(trimmed)
+        }
+        hasAPIKey = !trimmed.isEmpty
+        apiTranslator = nil
+        if textEngine == .api { retranslate() }
+    }
+
+    /// API キーで短い文を訳してみる (設定画面の「接続を確認」)
+    func testAPIKey(_ key: String) async throws -> String {
+        let client = PlamoAPIClient(apiKey: key.trimmingCharacters(in: .whitespacesAndNewlines), model: apiModel)
+        let result = try await client.translate(
+            text: "Hello.", source: "en", target: "ja", formality: nil, glossary: [], onPartial: { _ in },
+            onUsage: usageRecorder)
+        return result.text
+    }
+
+    /// 翻訳方法に応じた翻訳器。使えないときはその理由をエラーで返す
+    func engine(_ kind: EngineKind) throws -> any TranslationEngine {
+        switch kind {
+        case .local:
+            guard let translator else { throw QuickTranslateError.modelNotReady }
+            return translator
+        case .api:
+            if let apiTranslator { return apiTranslator }
+            guard let key = APIKeyStore.load() else {
+                hasAPIKey = false
+                throw PlamoAPIError.missingKey
+            }
+            let created = APITranslator(client: PlamoAPIClient(apiKey: key, model: apiModel), onUsage: usageRecorder)
+            apiTranslator = created
+            return created
+        }
+    }
+
+    /// 端末内のモデルの名前 (読み込み済みなら)
+    var localModelName: String? { store.selectedModel?.displayName }
 
     private func save() {
         let defaults = UserDefaults.standard
@@ -134,31 +219,39 @@ final class AppModel {
     /// 入力の 0.5 秒後に翻訳する (DeepL のように打ち終わりを待つ)
     private func scheduleTranslation(delay: Duration = .milliseconds(500)) {
         translationTask?.cancel()
+        // 前の訳文は表示したまま、翻訳 (API の送信) だけを止める
+        document?.cancel()
         generation += 1
         let current = generation
-        let text = String(sourceText.prefix(Self.maxCharacters))
-        // 書式付きなら、書式を印に置き換えた行に分ける
-        var plan: RichPlan?
-        if keepFormatting, let document = sourceDocument {
-            let length = min(document.length, (text as NSString).length)
-            plan = RichPlan(document: document.attributedSubstring(from: NSRange(location: 0, length: length)))
-        }
+        let text = sourceText
         guard TextSanitizer.hasTranslatableText(text) else {
-            translatedText = ""
-            translatedRich = nil
-            richResult = nil
+            document = nil
             detectedSource = nil
-            failedPieces = 0
-            isTranslating = false
-            errorMessage = nil
+            setupError = nil
             return
         }
-        guard let translator else { return }
+        let kind = textEngine
+        let engine: any TranslationEngine
+        do {
+            engine = try self.engine(kind)
+            setupError = nil
+        } catch QuickTranslateError.modelNotReady {
+            return  // 読み込みが終わったら翻訳する
+        } catch {
+            setupError = error.localizedDescription
+            return
+        }
+        // 書式付きなら、書式を印に置き換えた行に分ける
+        let plan = keepFormatting ? sourceDocument.map { RichPlan(document: $0) } : nil
 
         translationTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self else { return }
-            await self.run(text: text, plan: plan, translator: translator, generation: current)
+            guard !Task.isCancelled, let self, self.generation == current else { return }
+            let next = self.makeDocument(text: text, plan: plan, engine: engine, kind: kind,
+                                         source: self.sourceLanguage, reusing: self.document)
+            self.detectedSource = self.sourceLanguage == nil ? next.detectedSource : nil
+            self.document = next
+            next.start()
         }
     }
 
@@ -189,65 +282,19 @@ final class AppModel {
         return (request, detected)
     }
 
-    /// 画面の入力欄とは別に翻訳する (クイック翻訳用)。言語は常に自動検出
-    var canTranslate: Bool { translator != nil }
-
-    func translateDetached(
-        _ text: String,
-        onUpdate: @escaping @Sendable (String) -> Void
-    ) async throws -> (outcome: TranslationOutcome, request: TranslationRequest) {
-        guard let translator else { throw QuickTranslateError.modelNotReady }
-        let (request, _) = makeRequest(text: text, source: nil)
-        let outcome = try await translator.translate(request, onUpdate: onUpdate)
-        return (outcome, request)
-    }
-
-    private func run(text: String, plan: RichPlan?, translator: Translator, generation current: Int) async {
-        let (request, detected) = makeRequest(text: text, source: sourceLanguage)
-        detectedSource = sourceLanguage == nil ? detected : nil
-
-        isTranslating = true
-        errorMessage = nil
-        do {
-            if let plan {
-                let result = try await translator.translate(lines: plan.segmenterLines, request: request) { [weak self] partial in
-                    Task { @MainActor in
-                        guard let self, self.generation == current else { return }
-                        self.showRich(plan: plan, outputs: partial)
-                    }
-                }
-                guard generation == current else { return }
-                showRich(plan: plan, outputs: result.lines)
-                failedPieces = result.failedPieces
-            } else {
-                let outcome = try await translator.translate(request) { [weak self] partial in
-                    Task { @MainActor in
-                        guard let self, self.generation == current else { return }
-                        self.translatedText = partial
-                        self.translatedRich = nil
-                        self.richResult = nil
-                    }
-                }
-                guard generation == current else { return }
-                translatedText = outcome.text
-                translatedRich = nil
-                richResult = nil
-                failedPieces = outcome.failedPieces
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard generation == current else { return }
-            errorMessage = error.localizedDescription
-        }
-        if generation == current { isTranslating = false }
-    }
-
-    private func showRich(plan: RichPlan, outputs: [String]) {
-        let rich = plan.render(outputs)
-        translatedRich = rich
-        translatedText = String(rich.characters)
-        richResult = (plan, outputs)
+    /// 文章を区画に分けて訳す準備をする。API なら表示している部分だけを訳す
+    func makeDocument(
+        text: String,
+        plan: RichPlan? = nil,
+        engine: any TranslationEngine,
+        kind: EngineKind,
+        source: String?,
+        reusing previous: TranslationDocument? = nil
+    ) -> TranslationDocument {
+        let (request, detected) = makeRequest(text: text, source: source)
+        return TranslationDocument(
+            text: text, plan: plan, request: request, detectedSource: detected,
+            engine: engine, lazy: kind == .api, reusing: previous)
     }
 
     // MARK: - 原文の更新
@@ -291,7 +338,9 @@ final class AppModel {
         let newSource = effectiveTarget == "ja-easy" ? "ja" : effectiveTarget
         let newTarget = sourceLanguage ?? detectedSource ?? (targetLanguage == "ja" ? "en" : "ja")
         let output = translatedText
-        let rich = richResult.map { RichPlan.platformString(plan: $0.plan, outputs: $0.outputs) }
+        let rich = document.flatMap { document in
+            document.plan.map { RichPlan.platformString(plan: $0, outputs: document.allLines) }
+        }
         sourceLanguage = newSource
         targetLanguage = newTarget
         setSource(rich, text: output)
@@ -302,8 +351,8 @@ final class AppModel {
     }
 
     func copyTranslation() {
-        if let richResult {
-            RichText.copy(RichPlan.platformString(plan: richResult.plan, outputs: richResult.outputs))
+        if let document, let plan = document.plan {
+            RichText.copy(RichPlan.platformString(plan: plan, outputs: document.allLines))
             return
         }
         #if canImport(UIKit)

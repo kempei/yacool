@@ -5,10 +5,13 @@ struct TranslatorView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
     @State private var copied = false
+    /// 左右に並べているときの原文と訳文の同期スクロール
+    @State private var sync = ScrollSync()
 
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width >= 640
+            let _ = sync.enabled = wide
             VStack(spacing: 0) {
                 header
                 Divider()
@@ -72,23 +75,54 @@ struct TranslatorView: View {
         .padding(.vertical, 10)
     }
 
-    @ViewBuilder
+    /// 今の翻訳方法。押すと切り替えられる
     private var engineBadge: some View {
-        let name = model.store.selectedModel?.displayName ?? ""
-        switch model.engineState {
-        case .loading:
-            Label("\(name) を読み込み中", systemImage: "hourglass")
-                .badgeStyle(.orange)
-        case .ready:
-            Label(name, systemImage: "lock.shield")
-                .badgeStyle(.green)
-                .help("端末内で翻訳しています")
-        case .failed(let message):
-            Label("読み込み失敗", systemImage: "exclamationmark.triangle")
-                .badgeStyle(.red)
-                .help(message)
-        case .idle:
-            EmptyView()
+        @Bindable var model = model
+        return Menu {
+            Picker("翻訳方法", selection: $model.textEngine) {
+                ForEach(EngineKind.allCases) { kind in
+                    Label(engineTitle(kind), systemImage: kind.systemImage).tag(kind)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            engineLabel
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("翻訳方法を切り替える")
+    }
+
+    private func engineTitle(_ kind: EngineKind) -> String {
+        switch kind {
+        case .local: "端末内: \(model.localModelName ?? "モデル")"
+        case .api: model.hasAPIKey ? "PLaMo API" : "PLaMo API (キー未設定)"
+        }
+    }
+
+    @ViewBuilder
+    private var engineLabel: some View {
+        let name = model.localModelName ?? ""
+        if model.textEngine == .api {
+            Label("PLaMo API", systemImage: "cloud")
+                .badgeStyle(model.hasAPIKey ? .blue : .red)
+        } else {
+            switch model.engineState {
+            case .loading:
+                Label("\(name) を読み込み中", systemImage: "hourglass")
+                    .badgeStyle(.orange)
+            case .ready:
+                Label(name, systemImage: "lock.shield")
+                    .badgeStyle(.green)
+            case .failed:
+                Label("読み込み失敗", systemImage: "exclamationmark.triangle")
+                    .badgeStyle(.red)
+            case .idle:
+                Label("端末内のモデル", systemImage: "lock.shield")
+                    .badgeStyle(.secondary)
+            }
         }
     }
 
@@ -98,7 +132,7 @@ struct TranslatorView: View {
         @Bindable var model = model
         return VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                SourceTextView()
+                SourceTextView(sync: sync)
                 if model.sourceText.isEmpty {
                     Text("翻訳するテキストを入力")
                         .font(.system(size: 20))
@@ -141,10 +175,10 @@ struct TranslatorView: View {
                 .help("オンにすると、HTML やリッチテキストを太字・リンク・見出しなどの書式付きで貼り付けて翻訳します。オフならテキストだけを貼ります。")
                 .accessibilityHint("HTML を書式付きで貼り付けるかどうか")
                 Spacer()
-                Text("\(model.sourceText.count) / \(AppModel.maxCharacters)")
+                Text("\(model.sourceText.count) 文字")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(model.sourceText.count > AppModel.maxCharacters ? .red : .secondary)
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
@@ -158,32 +192,35 @@ struct TranslatorView: View {
 
     private var targetPane: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                Group {
-                    if model.translatedText.isEmpty && model.isTranslating {
-                        Text("翻訳中…")
-                            .foregroundStyle(.tertiary)
-                    } else if model.translatedText.isEmpty {
-                        Text(placeholder)
-                            .foregroundStyle(.tertiary)
-                    } else if let rich = model.translatedRich {
-                        Text(rich)
-                            .textSelection(.enabled)
-                    } else {
-                        Text(model.translatedText)
-                            .textSelection(.enabled)
+            if #available(macOS 15, iOS 18, *), let document = model.document {
+                SyncedTranslationScroll(document: document, sync: sync)
+            } else {
+                ScrollView {
+                    Group {
+                        if let document = model.document {
+                            TranslationDocumentView(document: document)
+                        } else {
+                            Text(placeholder)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
+                    .font(.system(size: 20))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 17)
+                    .padding(.vertical, 16)
                 }
-                .font(.system(size: 20))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 17)
-                .padding(.vertical, 16)
             }
             if let error = model.errorMessage {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 16)
+                HStack(spacing: 8) {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                    if model.document?.errorMessage != nil {
+                        Button("再試行") { model.retranslate() }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                .font(.caption)
+                .padding(.horizontal, 16)
             } else if model.failedPieces > 0 && !model.isTranslating {
                 Label("\(model.failedPieces) 箇所はうまく翻訳できなかったため原文のまま表示しています", systemImage: "exclamationmark.circle")
                     .font(.caption)
@@ -195,7 +232,13 @@ struct TranslatorView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
+                if let document = model.document {
+                    RemainingChunksNote(document: document)
+                }
                 Spacer()
+                if model.textEngine == .api {
+                    APIUsageBadge(ledger: model.apiUsage)
+                }
                 Button {
                     model.copyTranslation()
                     copied = true
@@ -220,7 +263,8 @@ struct TranslatorView: View {
     }
 
     private var placeholder: String {
-        switch model.engineState {
+        if model.textEngine == .api { return "翻訳" }
+        return switch model.engineState {
         case .loading: "モデルを読み込んでいます…"
         case .failed(let message): message
         default: "翻訳"

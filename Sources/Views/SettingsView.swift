@@ -4,6 +4,8 @@ struct SettingsView: View {
     var body: some View {
         #if os(macOS)
         TabView {
+            EngineSettingsView()
+                .tabItem { Label("翻訳方法", systemImage: "arrow.triangle.branch") }
             ModelSettingsView()
                 .tabItem { Label("モデル", systemImage: "cpu") }
             GlossarySettingsView()
@@ -16,9 +18,14 @@ struct SettingsView: View {
         Form {
             Section {
                 NavigationLink {
-                    ModelSettingsView().navigationTitle("モデル")
+                    EngineSettingsView().navigationTitle("翻訳方法")
                 } label: {
-                    Label("モデル", systemImage: "cpu")
+                    Label("翻訳方法", systemImage: "arrow.triangle.branch")
+                }
+                NavigationLink {
+                    ModelSettingsView().navigationTitle("端末内のモデル")
+                } label: {
+                    Label("端末内のモデル", systemImage: "cpu")
                 }
                 NavigationLink {
                     GlossarySettingsView().navigationTitle("用語集")
@@ -30,6 +37,131 @@ struct SettingsView: View {
         }
         .navigationTitle("設定")
         #endif
+    }
+}
+
+// MARK: - 翻訳方法
+
+struct EngineSettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var keyInput = ""
+    @State private var editingKey = false
+    @State private var status: KeyStatus = .none
+
+    enum KeyStatus: Equatable {
+        case none
+        case checking
+        case ok(String)
+        case failed(String)
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                ForEach(TranslationPurpose.available) { purpose in
+                    Picker(purpose.displayName, selection: Binding(
+                        get: { model.defaultEngine(for: purpose) },
+                        set: { model.setDefaultEngine($0, for: purpose) })
+                    ) {
+                        ForEach(EngineKind.allCases) { kind in
+                            Text(kind.displayName).tag(kind)
+                        }
+                    }
+                }
+            } header: {
+                Text("用途ごとの既定")
+            } footer: {
+                Text(purposeFooter)
+            }
+
+            Section {
+                if model.hasAPIKey && !editingKey {
+                    LabeledContent("API キー") {
+                        HStack {
+                            Text("設定済み")
+                                .foregroundStyle(.secondary)
+                            Button("変更…") {
+                                keyInput = ""
+                                status = .none
+                                editingKey = true
+                            }
+                            Button("削除", role: .destructive) {
+                                try? model.setAPIKey("")
+                                status = .none
+                            }
+                        }
+                    }
+                } else {
+                    SecureField("API キー", text: $keyInput, prompt: Text("PLaMo API キーを貼り付け"))
+                        .autocorrectionDisabled()
+                    HStack {
+                        Button("確認して保存") { checkAndSave() }
+                            .disabled(keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status == .checking)
+                        if editingKey {
+                            Button("キャンセル") {
+                                editingKey = false
+                                keyInput = ""
+                                status = .none
+                            }
+                        }
+                    }
+                }
+                switch status {
+                case .none:
+                    EmptyView()
+                case .checking:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("接続を確認しています…").foregroundStyle(.secondary)
+                    }
+                case .ok(let sample):
+                    Label("接続できました (Hello. → \(sample))", systemImage: "checkmark.circle")
+                        .foregroundStyle(.green)
+                case .failed(let message):
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                }
+                Picker("モデル", selection: $model.apiModel) {
+                    ForEach(PlamoAPIModel.allCases) { apiModel in
+                        Text(apiModel.displayName).tag(apiModel)
+                    }
+                }
+                if let url = URL(string: "https://plamo.preferredai.jp/api") {
+                    Link("PLaMo API について (登録・料金)", destination: url)
+                }
+            } header: {
+                Text("PLaMo API")
+            } footer: {
+                Text("PLaMo API では、原文を Preferred Networks のサーバー (国内) に送って翻訳します。お試し版のモデルは 2027 年 1 月 31 日まで無料で、無料プランでも送った文章と訳文は学習に使われません。期間が過ぎると通常版に切り替わり、無料プランで通常版を使うと学習に使われることがあるため、個人情報や機密情報は送らないでください。長い文章は区画に分け、表示した部分とその少し先だけを送ります。API キーはこの端末のキーチェーンに保存します。")
+            }
+            APIUsageSection(ledger: model.apiUsage)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var purposeFooter: String {
+        #if os(macOS)
+        "テキスト翻訳はメイン画面、クイック翻訳はショートカットキーで前面のアプリの文章を訳すときに使います。どちらも画面上のメニューでその場で切り替えられます。"
+        #else
+        "メイン画面のメニューでその場で切り替えることもできます。"
+        #endif
+    }
+
+    private func checkAndSave() {
+        let key = keyInput
+        status = .checking
+        Task {
+            do {
+                let sample = try await model.testAPIKey(key)
+                try model.setAPIKey(key)
+                keyInput = ""
+                editingKey = false
+                status = .ok(sample)
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
     }
 }
 

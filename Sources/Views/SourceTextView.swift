@@ -9,9 +9,75 @@ import AppKit
 /// そうでなければテキストだけを貼る。書式付きの原文はそのまま表示・編集できる。
 struct SourceTextView: View {
     @Environment(AppModel.self) private var model
+    /// 訳文と同期してスクロールするとき
+    var sync: ScrollSync?
 
     var body: some View {
-        Representable(model: model, revision: model.sourceRevision, keepFormatting: model.keepFormatting)
+        Representable(model: model, revision: model.sourceRevision, keepFormatting: model.keepFormatting, sync: sync)
+    }
+}
+
+/// 入力欄 (TextKit 1) の行の位置。位置は「何行目の、行内のどのあたりか」で表す (ScrollSync と同じ)
+@MainActor
+private struct SourceLineGeometry {
+    let layoutManager: NSLayoutManager
+    let container: NSTextContainer
+    /// 各行の先頭の文字位置 (UTF-16)
+    let lineStarts: [Int]
+    let length: Int
+    /// テキストの領域の上端 (スクロールする内容の座標)
+    let originY: CGFloat
+    /// スクロールする内容全体の高さ (下の余白を含む)
+    let contentHeight: CGFloat
+
+    static func lineStarts(of string: NSString) -> [Int] {
+        var starts = [0]
+        for index in 0..<string.length where string.character(at: index) == 0x0A {
+            starts.append(index + 1)
+        }
+        return starts
+    }
+
+    /// 行の上端 (スクロールする内容の座標)。最後の行の次は文章の下端
+    func top(ofLine line: Int) -> CGFloat {
+        guard line < lineStarts.count, lineStarts[line] < length else {
+            return originY + layoutManager.usedRect(for: container).maxY
+        }
+        let glyph = layoutManager.glyphIndexForCharacter(at: lineStarts[line])
+        return originY + layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+
+    func position(atY y: CGFloat) -> Double {
+        let firstTop = top(ofLine: 0)
+        if y < firstTop { return ScrollSync.positionBeforeFirst(y: y, firstTop: firstTop) }
+        let lastBottom = top(ofLine: lineStarts.count)
+        if y >= lastBottom {
+            return ScrollSync.positionAfterLast(
+                y: y, lastBottom: lastBottom, lastLine: Double(lineStarts.count), content: max(contentHeight, lastBottom))
+        }
+        guard length > 0 else { return 0 }
+        let glyph = layoutManager.glyphIndex(for: CGPoint(x: 0, y: y - originY), in: container)
+        let character = layoutManager.characterIndexForGlyph(at: glyph)
+        let line = max((lineStarts.lastIndex { $0 <= character } ?? 0), 0)
+        let lineTop = top(ofLine: line)
+        let height = top(ofLine: line + 1) - lineTop
+        let fraction = height > 0 ? min(max((y - lineTop) / height, 0), 1) : 0
+        return Double(line) + Double(fraction)
+    }
+
+    func y(for position: Double) -> CGFloat {
+        let firstTop = top(ofLine: 0)
+        if position < 0 { return ScrollSync.yBeforeFirst(position: position, firstTop: firstTop) }
+        if position >= Double(lineStarts.count) {
+            let lastBottom = top(ofLine: lineStarts.count)
+            return ScrollSync.yAfterLast(
+                position: position, lastBottom: lastBottom, lastLine: Double(lineStarts.count),
+                content: max(contentHeight, lastBottom))
+        }
+        let line = min(Int(position), lineStarts.count - 1)
+        let lineTop = top(ofLine: line)
+        let fraction = CGFloat(min(max(position - Double(line), 0), 1))
+        return lineTop + fraction * (top(ofLine: line + 1) - lineTop)
     }
 }
 
@@ -44,11 +110,13 @@ private struct Representable: UIViewRepresentable {
     let model: AppModel
     let revision: Int
     let keepFormatting: Bool
+    let sync: ScrollSync?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeUIView(context: Context) -> PastingTextView {
-        let view = PastingTextView()
+        // 行の位置を求めるため TextKit 1 を使う
+        let view = PastingTextView(usingTextLayoutManager: false)
         view.backgroundColor = .clear
         view.font = RichText.baseFont
         view.textColor = RichText.textColor
@@ -68,6 +136,8 @@ private struct Representable: UIViewRepresentable {
         view.inputAccessoryView = bar
         view.attributedText = displayedDocument(model)
         context.coordinator.revision = revision
+        context.coordinator.view = view
+        context.coordinator.attach(sync)
         return view
     }
 
@@ -77,20 +147,63 @@ private struct Representable: UIViewRepresentable {
             context.coordinator.revision = revision
             view.attributedText = displayedDocument(model)
             view.typingAttributes = RichText.baseAttributes
+            context.coordinator.lineStarts = nil
         }
+        context.coordinator.attach(sync)
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         let model: AppModel
         var revision = -1
+        weak var view: UITextView?
+        weak var sync: ScrollSync?
+        var lineStarts: [Int]?
 
         init(model: AppModel) { self.model = model }
 
-        func edited(_ text: NSAttributedString) { model.sourceEdited(text) }
+        func edited(_ text: NSAttributedString) {
+            lineStarts = nil
+            model.sourceEdited(text)
+        }
 
         func textViewDidChange(_ textView: UITextView) {
             edited(textView.attributedText)
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            sync?.sourceDidScroll()
+        }
+
+        func attach(_ sync: ScrollSync?) {
+            guard self.sync !== sync else { return }
+            self.sync = sync
+            sync?.sourcePosition = { [weak self] in
+                guard let self, let view = self.view, let geometry = self.geometry() else { return nil }
+                let inset = view.adjustedContentInset
+                let anchor = ScrollSync.anchor(
+                    offset: view.contentOffset.y + inset.top,
+                    viewport: view.bounds.height - inset.top - inset.bottom, content: view.contentSize.height)
+                return geometry.position(atY: anchor)
+            }
+            sync?.scrollSource = { [weak self] position in
+                guard let self, let view = self.view, let geometry = self.geometry() else { return }
+                let inset = view.adjustedContentInset
+                let offset = ScrollSync.offset(
+                    forAnchor: geometry.y(for: position),
+                    viewport: view.bounds.height - inset.top - inset.bottom, content: view.contentSize.height)
+                view.setContentOffset(CGPoint(x: view.contentOffset.x, y: offset - inset.top), animated: false)
+            }
+        }
+
+        private func geometry() -> SourceLineGeometry? {
+            guard let view, let layoutManager = view.textLayoutManager == nil ? view.layoutManager : nil else { return nil }
+            let string = view.textStorage.string as NSString
+            if lineStarts == nil { lineStarts = SourceLineGeometry.lineStarts(of: string) }
+            return SourceLineGeometry(
+                layoutManager: layoutManager, container: view.textContainer, lineStarts: lineStarts ?? [0],
+                length: string.length, originY: view.textContainerInset.top,
+                contentHeight: view.contentSize.height)
         }
     }
 }
@@ -128,6 +241,7 @@ private struct Representable: NSViewRepresentable {
     let model: AppModel
     let revision: Int
     let keepFormatting: Bool
+    let sync: ScrollSync?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -137,7 +251,8 @@ private struct Representable: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
 
-        let view = PastingTextView()
+        // 行の位置を求めるため TextKit 1 を使う
+        let view = PastingTextView(usingTextLayoutManager: false)
         view.autoresizingMask = [.width]
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
@@ -150,11 +265,19 @@ private struct Representable: NSViewRepresentable {
         view.isAutomaticDashSubstitutionEnabled = false
         view.font = RichText.baseFont
         view.textContainerInset = NSSize(width: 12, height: 16)
+        // 長い文章でも、見えている付近だけを配置する
+        view.layoutManager?.allowsNonContiguousLayout = true
         view.typingAttributes = RichText.baseAttributes
         view.delegate = context.coordinator
         view.textStorage?.setAttributedString(displayedDocument(model))
         scroll.documentView = view
         context.coordinator.revision = revision
+        context.coordinator.scroll = scroll
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            context.coordinator, selector: #selector(Coordinator.boundsChanged(_:)),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        context.coordinator.attach(sync)
         return scroll
     }
 
@@ -165,19 +288,62 @@ private struct Representable: NSViewRepresentable {
             context.coordinator.revision = revision
             view.textStorage?.setAttributedString(displayedDocument(model))
             view.typingAttributes = RichText.baseAttributes
+            context.coordinator.lineStarts = nil
         }
+        context.coordinator.attach(sync)
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         let model: AppModel
         var revision = -1
+        weak var scroll: NSScrollView?
+        weak var sync: ScrollSync?
+        var lineStarts: [Int]?
 
         init(model: AppModel) { self.model = model }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView, let storage = view.textStorage else { return }
+            lineStarts = nil
             model.sourceEdited(NSAttributedString(attributedString: storage))
+        }
+
+        @objc func boundsChanged(_ notification: Notification) {
+            sync?.sourceDidScroll()
+        }
+
+        func attach(_ sync: ScrollSync?) {
+            guard self.sync !== sync else { return }
+            self.sync = sync
+            sync?.sourcePosition = { [weak self] in
+                guard let self, let scroll = self.scroll, let document = scroll.documentView,
+                      let geometry = self.geometry() else { return nil }
+                let anchor = ScrollSync.anchor(
+                    offset: scroll.contentView.bounds.minY,
+                    viewport: scroll.contentView.bounds.height, content: document.frame.height)
+                return geometry.position(atY: anchor)
+            }
+            sync?.scrollSource = { [weak self] position in
+                guard let self, let scroll = self.scroll, let document = scroll.documentView,
+                      let geometry = self.geometry() else { return }
+                let y = ScrollSync.offset(
+                    forAnchor: geometry.y(for: position),
+                    viewport: scroll.contentView.bounds.height, content: document.frame.height)
+                scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: y))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        }
+
+        private func geometry() -> SourceLineGeometry? {
+            guard let view = scroll?.documentView as? NSTextView, view.textLayoutManager == nil,
+                  let layoutManager = view.layoutManager, let container = view.textContainer else { return nil }
+            let string = view.string as NSString
+            if lineStarts == nil { lineStarts = SourceLineGeometry.lineStarts(of: string) }
+            return SourceLineGeometry(
+                layoutManager: layoutManager, container: container, lineStarts: lineStarts ?? [0],
+                length: string.length, originY: view.textContainerOrigin.y,
+                contentHeight: view.frame.height)
         }
     }
 }

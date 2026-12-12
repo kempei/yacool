@@ -1,7 +1,7 @@
 # Yaku
 
-DeepL のような 2 ペイン UI で、端末内だけで翻訳する Mac / iPhone 用アプリ。
-翻訳モデルは PLaMo 3 Translate (GGUF) を llama.cpp で動かす。翻訳の仕組みと品質担保は
+DeepL のような 2 ペイン UI で翻訳する Mac / iPhone 用アプリ。
+翻訳は端末内の PLaMo 3 Translate (GGUF) を llama.cpp で動かすか、PLaMo API を使うかを選べる。翻訳の仕組みと品質担保は
 [jammaru/sakutto](https://github.com/jammaru/sakutto) (MIT) を参考に Swift へ移植した。
 
 ## ビルド
@@ -27,6 +27,10 @@ open Yaku.xcodeproj
 | `Sources/Translation/TextSanitizer.swift` | 入力の NFC 化・不可視文字除去、出力の暴走した不可視文字除去 |
 | `Sources/Translation/QualityGuard.swift` | 繰り返し暴走・不可視文字暴走の検出、トークン予算 |
 | `Sources/Translation/Segmenter.swift` | 段落ごと・600 文字程度の文単位ピースに分割 |
+| `Sources/Translation/Chunker.swift` | 長い文章を 2,000 文字程度の区画に分ける (行の切れ目で、できれば空行の直後で切る) |
+| `Sources/Translation/TranslationDocument.swift` | 区画ごとに訳す。端末内は全部、API は表示している区画と 1 区画先だけを訳す |
+| `Sources/Translation/TranslationEngine.swift` | 翻訳方法 (端末内 / PLaMo API) と用途 (テキスト翻訳 / クイック翻訳) |
+| `Sources/Translation/PlamoAPI.swift` | PLaMo API のクライアントと、API で訳す `APITranslator` |
 | `Sources/Translation/Translator.swift` | 生成 → 品質判定 → 予算を増やして再試行 → 強い整形で再試行 → だめなら原文のまま |
 | `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻す (sakutto の placeholder と同じ方式) |
 | `Sources/Rich/RichText.swift` | HTML / Web アーカイブ / RTF の読み込みと書式の正規化、書式付きでのコピー |
@@ -56,6 +60,24 @@ open Yaku.xcodeproj
 - 新しいモデルは `ModelCatalog.builtIn` に追記するか、設定画面の「URL からモデルを追加」で GGUF の URL を指定する。
   プロンプト形式が違うモデルは `PromptFormat` にケースを足して `PromptBuilder` を実装する。
 
+## PLaMo API
+
+- 設定 → 翻訳方法で、用途ごと (テキスト翻訳・クイック翻訳) に既定の翻訳方法を選ぶ。メイン画面ではヘッダーのバッジ、クイック翻訳ではパネル下のメニューでその場で切り替えられる。
+- API キーは設定 → 翻訳方法 → PLaMo API で入力する。短い文を訳して接続を確かめてから、端末のキーチェーンに保存する (端末ごとに入力が必要)。
+- `POST https://api.platform.preferredai.jp/v1/chat/completions` に `plamo-3.0-translate` 系のモデルを指定し、原文を user メッセージ、言語・文体・用語集を `chat_template_kwargs` で渡してストリーミングで受け取る。
+- 文字数の上限はない。文章は 2,000 文字程度の区画に分け、表示している区画と 1 区画先 (先読み) だけを API に送る。スクロールして区画が見えたら、その区画を訳す。見ないまま終わった部分には料金がかからない。全部訳したいときは「すべて翻訳」を押す (コピーや入れ替えでは、まだ訳していない区画は原文のまま)。
+- 1 区画は改行・字下げ・`<iN>` の書式の印を保ったまま 1 回で送る (API はこれらを保って訳す)。書式付きの原文で行の数や印がずれたときだけ 1 行ずつ訳し直す。
+- 失敗 (利用の上限・通信エラーなど) したら続けて送らずに止め、「再試行」で再開する。
+- 既定のモデルはお試し版の `plamo-3.0-translate-trial` (2027-01-31 まで無料)。期間が過ぎたら自動で `plamo-3.0-translate` を使う。
+- 料金の目安: API の応答の最後に入る使用量 (入力・出力のトークン数) を記録し、通常版 `plamo-3.0-translate` の Standard プランの単価 (100 万トークンあたり入力 60 円・出力 250 円、税抜、2026-12 時点) で計算して表示する。お試し版を使っていても通常版の単価で計算する参考値。アプリを起動してからの分と、月ごと (日本時間で区切る) の累計を UserDefaults に保存する。入力を直して途中で止めた翻訳は使用量が返らないので、それまでの実測の「1 文字あたりのトークン数」から見積もる。単価は `PlamoPricing` (`Sources/Translation/PlamoUsage.swift`)。
+- お試し版のモデルは、無料プランでも送った文章と訳文が学習に使われない。無料プランで通常版を使うと学習に使われることがある (設定画面にも注意書きを出している)。
+
+## 長い文章
+
+文字数の上限はない。端末内のモデルでも区画に分けて上から順に訳し、スクロールした先の区画を優先する。まだ訳していない区画は原文を薄く表示する。
+
+原文と訳文を左右に並べているときは、片方をスクロールするともう片方が同じ段落まで動く (`Sources/Views/ScrollSync.swift`)。位置は「原文の何行目の、行内のどのあたりか」で表し、行ごとに合わせるので訳文の長さが原文と違ってもずれが積み重ならない。合わせる基準の線は、いちばん上では画面の上端、いちばん下では画面の下端にあり、その間はスクロールの進み具合に比例して動く (左右で速さを変えて動く) ので、長さが違っても両方とも最後まで表示できる。訳文の行数が原文とそろわない区画 (生成途中など) は区画全体で合わせる。訳文は見えている付近の区画だけを描き、行の位置は区画ごとに持って二分探索で引く (50 万文字でも重くならない)。まだ描いていない区画の高さは文字数から見積もるので、非常に長い文章で端まで一気に飛ぶと、少し手前で止まることがある (もう一度スクロールすると端まで行く)。macOS 15 / iOS 18 以降のみ (それより前の OS では同期しない)。上下に並べているときは同期しない。
+
 ## アイコン
 
 `Resources/AppIcon.icon` は Icon Composer 形式 (Liquid Glass 対応)。アプリ名にちなんだ横向きのヤクを、図鑑の挿絵のような線画 (グレースケール) で描いたもの。
@@ -69,6 +91,7 @@ xcodebuild -project Yaku.xcodeproj -scheme Yaku -destination 'platform=macOS' te
 ```
 
 `RealModelTests` は Mac のアプリコンテナにモデルがダウンロード済みのときだけ実モデルで翻訳する。
+`PlamoAPILiveTests` はリポジトリ直下の `.env` に `PLAMO_API_KEY=…` があるときだけ実際の API (お試し版のモデル) で翻訳する。`.env` はコミットしない。
 
 ## ライセンス
 
