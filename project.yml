@@ -10,7 +10,7 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: 3DMS3A7V3B
 targets:
   Yaku:
     type: application
@@ -24,8 +24,8 @@ targets:
     entitlements:
       path: Config/Yaku.entitlements
       properties:
-        com.apple.security.app-sandbox: true
-        com.apple.security.network.client: true
+        # 他のアプリの画面の文章をアクセシビリティ API で読むため、Mac 版はサンドボックスを使わない
+        com.apple.security.app-sandbox: false
     info:
       path: Config/Info.plist
       properties:
@@ -49,8 +49,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
-        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
-        "DEVELOPMENT_TEAM[sdk=iphoneos*]": 3DMS3A7V3B
         "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": ""
         "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": "$(inherited) @executable_path/../Frameworks"
         SWIFT_STRICT_CONCURRENCY: complete

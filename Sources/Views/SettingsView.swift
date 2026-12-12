@@ -61,6 +61,9 @@ private struct GeneralSettingsContent: View {
         } header: {
             Text("翻訳")
         }
+        #if os(macOS)
+        QuickTranslateSettingsSection()
+        #endif
         Section {
             LabeledContent("推論エンジン", value: "llama.cpp")
             LabeledContent("翻訳の仕組み", value: "jammaru/sakutto を参考")
@@ -314,3 +317,57 @@ struct GlossarySettingsView: View {
         .formStyle(.grouped)
     }
 }
+
+#if os(macOS)
+// MARK: - クイック翻訳 (Mac のみ)
+
+private struct QuickTranslateSettingsSection: View {
+    @Environment(QuickTranslator.self) private var quick
+    @State private var trusted = ScreenTextReader.isTrusted
+
+    var body: some View {
+        @Bindable var quick = quick
+        Section {
+            Toggle("ショートカットキーで前面のアプリの文章を翻訳する", isOn: $quick.isEnabled)
+            Picker("ショートカットキー", selection: $quick.shortcut) {
+                ForEach(HotKey.Shortcut.allCases) { shortcut in
+                    Text(shortcut.displayName).tag(shortcut)
+                }
+            }
+            .disabled(!quick.isEnabled)
+            if quick.isEnabled && quick.registrationFailed {
+                Label("このショートカットはほかのアプリが使っています。別のキーを選んでください。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+            }
+            LabeledContent("アクセシビリティ") {
+                if trusted {
+                    Label("許可されています", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    HStack {
+                        Text("未許可").foregroundStyle(.secondary)
+                        Button("許可する…") {
+                            ScreenTextReader.requestTrust()
+                            quick.openAccessibilitySettings()
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("クイック翻訳")
+        } footer: {
+            Text("ブラウザで表示中のページやメールの本文など、前面のアプリの文章を読み取って小さなウインドウに訳文を表示します。文字を選択しているときは選択した部分だけを翻訳します。画面の文章を読むために、アクセシビリティの許可が必要です。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .task {
+            // システム設定で許可されたら表示を更新する
+            while !Task.isCancelled {
+                trusted = ScreenTextReader.isTrusted
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+        }
+    }
+}
+#endif

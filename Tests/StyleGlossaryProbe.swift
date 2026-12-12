@@ -9,8 +9,7 @@ import Testing
     static var enabled: Bool { ProcessInfo.processInfo.environment["YAKU_PROBE"] != nil }
 
     static func modelURL(_ entry: ModelEntry) -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Models/\(entry.fileName)")
+        AppPaths.models.appendingPathComponent(entry.fileName)
     }
 
     static let styleSources = [

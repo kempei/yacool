@@ -2,13 +2,26 @@ import SwiftUI
 
 @main
 struct YakuApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+    #if os(macOS)
+    /// ショートカットキーで前面のアプリの文章を翻訳する (アプリの起動中ずっと有効)
+    @State private var quick: QuickTranslator
+    #endif
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        #if os(macOS)
+        _quick = State(initialValue: QuickTranslator(model: model))
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
                 #if os(macOS)
+                .environment(quick)
                 .frame(minWidth: 720, minHeight: 460)
                 #endif
         }
@@ -20,6 +33,8 @@ struct YakuApp: App {
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("言語を入れ替え") { model.swapLanguages() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
+                Divider()
+                Button("前面のアプリの文章を翻訳 (\(quick.shortcut.displayName))") { quick.trigger() }
             }
         }
         #endif
@@ -28,6 +43,7 @@ struct YakuApp: App {
         Settings {
             SettingsView()
                 .environment(model)
+                .environment(quick)
                 .frame(width: 560, height: 520)
         }
         #endif

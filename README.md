@@ -30,12 +30,24 @@ open Yaku.xcodeproj
 | `Sources/Translation/Translator.swift` | 生成 → 品質判定 → 予算を増やして再試行 → 強い整形で再試行 → だめなら原文のまま |
 | `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻す (sakutto の placeholder と同じ方式) |
 | `Sources/Rich/RichText.swift` | HTML / Web アーカイブ / RTF の読み込みと書式の正規化、書式付きでのコピー |
+| `Sources/Mac/` | クイック翻訳 (ショートカットキー・画面の文章の読み取り・浮かぶ訳文ウインドウ) |
 | `Sources/Views/SourceTextView.swift` | 原文の入力欄。「書式を保持」のオン・オフでペーストの扱いを切り替える |
 
 ## 書式付きのペースト
 
 入力欄の下の「書式を保持」をオンにすると、HTML やリッチテキストを太字・斜体・リンク・見出し・箇条書きなどの書式付きで貼り付け、訳文も同じ書式で表示する。
 書式の箇所は `<iN>` の印にしてモデルに渡し、訳文の印が崩れていたらそのピースだけ印なしで訳し直す。オフならテキストだけを貼る。
+
+## クイック翻訳 (Mac のみ)
+
+⌃Y (設定で変更可) を押すと、前面のアプリに表示されている文章を読み取り、手前に浮かぶ小さなウインドウに訳文を表示する。
+
+- 読む順番: 選択している文字列 (アドレスバーなど 1 行の入力欄の選択は除く) → Web の表示部分 (ブラウザのページ、メールの本文など。いちばん長いもの) → ウインドウ内のテキスト欄や文字。
+- 読み取りはアクセシビリティ API (`Sources/Mac/ScreenTextReader.swift`)。Chromium 系のブラウザには `AXEnhancedUserInterface` でツリーを作るよう頼む。
+- ショートカットは Carbon の `RegisterEventHotKey` (`Sources/Mac/HotKey.swift`) で、許可は不要。文章を読むためにアクセシビリティの許可が必要。
+- 他のアプリの画面を読むため、Mac 版は App Sandbox を使わない。データは `~/Library/Application Support/com.iga-network.yaku/` に置き、以前のサンドボックス版のモデルと設定は初回起動時に移す。
+- アクセシビリティの許可がビルドし直しで外れないよう、Mac 版も開発用証明書 (チーム 3DMS3A7V3B) で署名する。
+- メイン画面とクイック翻訳が同時に翻訳しても壊れないよう、`LlamaEngine` は生成を 1 つずつ順番に行う。
 
 ## モデルの切り替え
 

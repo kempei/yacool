@@ -5,8 +5,7 @@ import Testing
 /// 実モデルでの翻訳テスト。アプリのコンテナにモデルがダウンロード済みのときだけ動く。
 @Suite(.serialized) struct RealModelTests {
     static let modelURL: URL = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Models/\(ModelCatalog.plamo08B.fileName)")
+        AppPaths.models.appendingPathComponent(ModelCatalog.plamo08B.fileName)
     }()
 
     static var available: Bool { FileManager.default.fileExists(atPath: modelURL.path) }

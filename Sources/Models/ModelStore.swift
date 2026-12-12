@@ -54,8 +54,10 @@ final class ModelStore {
     let directory: URL
 
     init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        directory = support.appendingPathComponent("Models", isDirectory: true)
+        #if os(macOS)
+        AppPaths.migrateFromSandboxIfNeeded()
+        #endif
+        directory = AppPaths.models
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true // 数百 MB のモデルを iCloud バックアップに含めない

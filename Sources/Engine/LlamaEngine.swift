@@ -122,6 +122,31 @@ actor LlamaEngine {
         stop: [String],
         onText: @Sendable (String) -> Void
     ) async throws -> CompletionResult {
+        // 生成の途中で他の生成が割り込むと KV キャッシュが壊れるので、1 つずつ順番に行う
+        await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        return try await generate(prompt: prompt, maxTokens: maxTokens, stop: stop, onText: onText)
+    }
+
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
+
+    private func generate(
+        prompt: String,
+        maxTokens: Int,
+        stop: [String],
+        onText: @Sendable (String) -> Void
+    ) async throws -> CompletionResult {
         let promptTokens = try tokenize(prompt, addSpecial: true)
         guard promptTokens.count + 8 < contextTokens else {
             throw LlamaError.promptTooLong(promptTokens.count, contextTokens)

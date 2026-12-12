@@ -186,12 +186,12 @@ enum RichText {
         #endif
     }
 
-    /// 開発用: 最後に貼ったクリップボードの種類を Library/Caches/last-paste.txt に残す
+    /// 開発用: 最後に貼ったクリップボードの種類を Library/Caches/com.iga-network.yaku-last-paste.txt に残す
     private static func logPaste(types: [String]) {
         #if DEBUG
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
         let text = Date().formatted(.iso8601) + "\n" + types.joined(separator: "\n") + "\n"
-        try? text.write(to: caches.appendingPathComponent("last-paste.txt"), atomically: true, encoding: .utf8)
+        try? text.write(to: caches.appendingPathComponent("com.iga-network.yaku-last-paste.txt"), atomically: true, encoding: .utf8)
         #endif
     }
 

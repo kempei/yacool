@@ -6,6 +6,11 @@ import UIKit
 import AppKit
 #endif
 
+enum QuickTranslateError: Error, LocalizedError {
+    case modelNotReady
+    var errorDescription: String? { "翻訳モデルを読み込み中です。少し待ってからもう一度お試しください。" }
+}
+
 /// 画面全体の状態。入力・言語設定・翻訳の実行とエンジンの読み込みを持つ。
 @MainActor
 @Observable
@@ -161,28 +166,45 @@ final class AppModel {
         scheduleTranslation(delay: .zero)
     }
 
-    private func run(text: String, plan: RichPlan?, translator: Translator, generation current: Int) async {
-        var source = sourceLanguage
+    /// 翻訳要求を組み立てる。source が nil なら言語を検出し、必要なら日本語 ⇄ 英語を入れ替える
+    func makeRequest(text: String, source fixedSource: String?) -> (request: TranslationRequest, detected: String?) {
+        var source = fixedSource
         var target = targetLanguage
+        var detected: String?
         if source == nil {
-            let detected = Language.detect(text)
-            detectedSource = detected
+            detected = Language.detect(text)
             source = detected
             // 自動検出の結果が翻訳先と同じなら、日本語 ⇄ 英語に切り替える
             if autoSwapTarget, let detected, detected == target || (detected == "ja" && target == "ja-easy") {
                 target = detected == "ja" ? "en" : "ja"
             }
-        } else {
-            detectedSource = nil
         }
         if source == target { source = nil }
-
         let request = TranslationRequest(
             text: text,
             source: source,
             target: target,
             formality: (target == "ja" || target == "ja-easy") ? formality : nil,
             glossary: glossary)
+        return (request, detected)
+    }
+
+    /// 画面の入力欄とは別に翻訳する (クイック翻訳用)。言語は常に自動検出
+    var canTranslate: Bool { translator != nil }
+
+    func translateDetached(
+        _ text: String,
+        onUpdate: @escaping @Sendable (String) -> Void
+    ) async throws -> (outcome: TranslationOutcome, request: TranslationRequest) {
+        guard let translator else { throw QuickTranslateError.modelNotReady }
+        let (request, _) = makeRequest(text: text, source: nil)
+        let outcome = try await translator.translate(request, onUpdate: onUpdate)
+        return (outcome, request)
+    }
+
+    private func run(text: String, plan: RichPlan?, translator: Translator, generation current: Int) async {
+        let (request, detected) = makeRequest(text: text, source: sourceLanguage)
+        detectedSource = sourceLanguage == nil ? detected : nil
 
         isTranslating = true
         errorMessage = nil
