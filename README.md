@@ -46,8 +46,8 @@ open Yaku.xcodeproj
 
 ## アイコン
 
-`Resources/AppIcon.icon` は Icon Composer 形式 (Liquid Glass 対応)。原文の「A」と訳文の「訳」の 2 つの吹き出しで、
-各レイヤーの SVG は `swift scripts/make-app-icon.swift Resources/AppIcon.icon/Assets` で生成する。
+`Resources/AppIcon.icon` は Icon Composer 形式 (Liquid Glass 対応)。アプリ名にちなんだ横向きのヤクを、図鑑の挿絵のような線画 (グレースケール) で描いたもの。
+毛並みは固定シードの乱数で引いた線なので毎回同じ絵になる。SVG は `swift scripts/make-app-icon.swift Resources/AppIcon.icon/Assets` で生成する。
 色やガラス効果は Icon Composer で `AppIcon.icon` を開いて調整できる。
 
 ## テスト
