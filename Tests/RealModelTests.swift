@@ -46,4 +46,31 @@ import Testing
         print("[glossary] \(glossary.text)")
         #expect(glossary.failedPieces == 0)
     }
+
+    @Test(.enabled(if: RealModelTests.available))
+    func keepsInlineFormattingTags() async throws {
+        let engine = try LlamaEngine(modelPath: Self.modelURL.path, contextTokens: 2048)
+        let translator = Translator(engine: engine, model: ModelCatalog.plamo08B)
+        let cases: [(String, String, String)] = [
+            ("en", "ja", "The <i1>quick</i1> brown fox jumps over the <i2>lazy dog</i2>."),
+            ("en", "ja", "Read the <i1>installation guide</i1> before you start, and check <i2>the FAQ</i2> if anything fails."),
+            ("en", "ja", "Use <i1>git commit</i1> to save your changes."),
+            ("ja", "en", "<i1>重要:</i1> 設定は<i2>自動的に</i2>保存されます。"),
+        ]
+        var valid = 0
+        for (source, target, text) in cases {
+            let lines = [Segmenter.Line(leading: "", body: text, pieces: [text])]
+            let result = try await translator.translate(
+                lines: lines,
+                request: TranslationRequest(text: text, source: source, target: target, formality: nil, glossary: [])
+            ) { _ in }
+            let output = result.lines[0]
+            let kept = !PlaceholderTags.ids(in: output).isEmpty
+            if kept { valid += 1 }
+            print("[tags \(kept ? "kept" : "flattened")] \(output)")
+            #expect(result.failedPieces == 0)
+            #expect(PlaceholderTags.parse(output, known: PlaceholderTags.ids(in: text)) != nil)
+        }
+        print("[tags] kept \(valid)/\(cases.count)")
+    }
 }

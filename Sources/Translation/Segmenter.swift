@@ -58,17 +58,36 @@ enum Segmenter {
         return result
     }
 
+    /// `<iN>` 印の開き数 - 閉じ数
+    private static func tagDepth(_ text: String) -> Int {
+        let opens = text.components(separatedBy: "<i").count - 1
+        let closes = text.components(separatedBy: "</i").count - 1
+        return opens - closes
+    }
+
     static func pieces(of text: String, limit: Int = pieceChars) -> [String] {
         guard text.count > limit else { return [text] }
+        // 書式の印の途中では切らないよう、印が閉じるまで文をつなげる
+        var units: [String] = []
+        var pending = ""
+        for sentence in sentences(of: text) {
+            pending += sentence
+            if tagDepth(pending) == 0 {
+                units.append(pending)
+                pending = ""
+            }
+        }
+        if !pending.isEmpty { units.append(pending) }
+
         var pieces: [String] = []
         var current = ""
-        for sentence in sentences(of: text) {
+        for sentence in units {
             if !current.isEmpty, current.count + sentence.count > limit {
                 pieces.append(current.trimmingCharacters(in: .whitespaces))
                 current = ""
             }
-            if sentence.count > limit {
-                // 文自体が長すぎる場合は文字数で切る
+            if sentence.count > limit && !sentence.contains("<i") {
+                // 文自体が長すぎる場合は文字数で切る (印を含む文は切らない)
                 var rest = Substring(sentence)
                 while rest.count > limit {
                     pieces.append(String(rest.prefix(limit)))

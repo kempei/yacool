@@ -14,7 +14,14 @@ final class AppModel {
 
     // 入力と出力
     var sourceText = "" { didSet { if sourceText != oldValue { scheduleTranslation() } } }
+    /// 書式付きの原文 (書式を保持する設定で HTML / RTF を貼ったとき)。書式が無ければ nil
+    private(set) var sourceDocument: NSAttributedString?
+    /// 入力欄の内容をモデル側から置き換えた回数。入力欄はこれが変わったら内容を取り直す
+    private(set) var sourceRevision = 0
     private(set) var translatedText = ""
+    /// 書式付きの訳文 (原文が書式付きのとき)
+    private(set) var translatedRich: AttributedString?
+    private var richResult: (plan: RichPlan, outputs: [String])?
     private(set) var isTranslating = false
     private(set) var failedPieces = 0
     private(set) var errorMessage: String?
@@ -30,6 +37,14 @@ final class AppModel {
     // オプション
     var formality: Formality? { didSet { save(); retranslate() } }
     var glossary: [GlossaryEntry] { didSet { save(); retranslate() } }
+    /// HTML / RTF を貼ったときに書式を保つか (オフならテキストだけを貼る)
+    var keepFormatting: Bool {
+        didSet {
+            save()
+            // オフにしたら今の原文も書式を外す
+            if !keepFormatting, sourceDocument != nil { setSource(nil, text: sourceText) }
+        }
+    }
 
     // エンジン
     enum EngineState: Equatable {
@@ -53,6 +68,7 @@ final class AppModel {
         targetLanguage = defaults.string(forKey: "targetLanguage") ?? "ja"
         autoSwapTarget = defaults.object(forKey: "autoSwapTarget") as? Bool ?? true
         formality = defaults.string(forKey: "formality").flatMap(Formality.init(rawValue:))
+        keepFormatting = defaults.bool(forKey: "keepFormatting")
         if let data = defaults.data(forKey: "glossary"),
            let entries = try? JSONDecoder().decode([GlossaryEntry].self, from: data) {
             glossary = entries
@@ -67,6 +83,7 @@ final class AppModel {
         defaults.set(targetLanguage, forKey: "targetLanguage")
         defaults.set(autoSwapTarget, forKey: "autoSwapTarget")
         defaults.set(formality?.rawValue, forKey: "formality")
+        defaults.set(keepFormatting, forKey: "keepFormatting")
         defaults.set(try? JSONEncoder().encode(glossary), forKey: "glossary")
     }
 
@@ -115,8 +132,16 @@ final class AppModel {
         generation += 1
         let current = generation
         let text = String(sourceText.prefix(Self.maxCharacters))
+        // 書式付きなら、書式を印に置き換えた行に分ける
+        var plan: RichPlan?
+        if keepFormatting, let document = sourceDocument {
+            let length = min(document.length, (text as NSString).length)
+            plan = RichPlan(document: document.attributedSubstring(from: NSRange(location: 0, length: length)))
+        }
         guard TextSanitizer.hasTranslatableText(text) else {
             translatedText = ""
+            translatedRich = nil
+            richResult = nil
             detectedSource = nil
             failedPieces = 0
             isTranslating = false
@@ -128,7 +153,7 @@ final class AppModel {
         translationTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
-            await self.run(text: text, translator: translator, generation: current)
+            await self.run(text: text, plan: plan, translator: translator, generation: current)
         }
     }
 
@@ -136,7 +161,7 @@ final class AppModel {
         scheduleTranslation(delay: .zero)
     }
 
-    private func run(text: String, translator: Translator, generation current: Int) async {
+    private func run(text: String, plan: RichPlan?, translator: Translator, generation current: Int) async {
         var source = sourceLanguage
         var target = targetLanguage
         if source == nil {
@@ -162,15 +187,31 @@ final class AppModel {
         isTranslating = true
         errorMessage = nil
         do {
-            let outcome = try await translator.translate(request) { [weak self] partial in
-                Task { @MainActor in
-                    guard let self, self.generation == current else { return }
-                    self.translatedText = partial
+            if let plan {
+                let result = try await translator.translate(lines: plan.segmenterLines, request: request) { [weak self] partial in
+                    Task { @MainActor in
+                        guard let self, self.generation == current else { return }
+                        self.showRich(plan: plan, outputs: partial)
+                    }
                 }
+                guard generation == current else { return }
+                showRich(plan: plan, outputs: result.lines)
+                failedPieces = result.failedPieces
+            } else {
+                let outcome = try await translator.translate(request) { [weak self] partial in
+                    Task { @MainActor in
+                        guard let self, self.generation == current else { return }
+                        self.translatedText = partial
+                        self.translatedRich = nil
+                        self.richResult = nil
+                    }
+                }
+                guard generation == current else { return }
+                translatedText = outcome.text
+                translatedRich = nil
+                richResult = nil
+                failedPieces = outcome.failedPieces
             }
-            guard generation == current else { return }
-            translatedText = outcome.text
-            failedPieces = outcome.failedPieces
         } catch is CancellationError {
             return
         } catch {
@@ -178,6 +219,40 @@ final class AppModel {
             errorMessage = error.localizedDescription
         }
         if generation == current { isTranslating = false }
+    }
+
+    private func showRich(plan: RichPlan, outputs: [String]) {
+        let rich = plan.render(outputs)
+        translatedRich = rich
+        translatedText = String(rich.characters)
+        richResult = (plan, outputs)
+    }
+
+    // MARK: - 原文の更新
+
+    /// モデル側から原文を置き換える (ペースト・消去・入れ替えなど)
+    func setSource(_ document: NSAttributedString?, text: String) {
+        let formatted = document.flatMap { keepFormatting && RichText.hasFormatting($0) ? $0 : nil }
+        let documentChanged = (formatted == nil) != (sourceDocument == nil) || formatted.map { !$0.isEqual(sourceDocument) } ?? false
+        sourceDocument = formatted
+        sourceRevision += 1
+        if sourceText != text {
+            sourceText = text
+        } else if documentChanged {
+            retranslate()
+        }
+    }
+
+    /// 入力欄で編集されたとき
+    func sourceEdited(_ document: NSAttributedString) {
+        let formatted = keepFormatting && RichText.hasFormatting(document) ? document : nil
+        let documentChanged = (formatted == nil) != (sourceDocument == nil) || formatted.map { !$0.isEqual(sourceDocument) } ?? false
+        sourceDocument = formatted
+        if sourceText != document.string {
+            sourceText = document.string
+        } else if documentChanged {
+            scheduleTranslation()
+        }
     }
 
     /// 実際に使う翻訳先 (自動入れ替え後)
@@ -194,16 +269,21 @@ final class AppModel {
         let newSource = effectiveTarget == "ja-easy" ? "ja" : effectiveTarget
         let newTarget = sourceLanguage ?? detectedSource ?? (targetLanguage == "ja" ? "en" : "ja")
         let output = translatedText
+        let rich = richResult.map { RichPlan.platformString(plan: $0.plan, outputs: $0.outputs) }
         sourceLanguage = newSource
         targetLanguage = newTarget
-        sourceText = output
+        setSource(rich, text: output)
     }
 
     func clear() {
-        sourceText = ""
+        setSource(nil, text: "")
     }
 
     func copyTranslation() {
+        if let richResult {
+            RichText.copy(RichPlan.platformString(plan: richResult.plan, outputs: richResult.outputs))
+            return
+        }
         #if canImport(UIKit)
         UIPasteboard.general.string = translatedText
         #elseif canImport(AppKit)
@@ -212,11 +292,10 @@ final class AppModel {
         #endif
     }
 
+    /// ペーストボタン: 入力欄の内容をクリップボードの内容で置き換える
     func pasteSource() {
-        #if canImport(UIKit)
-        if let text = UIPasteboard.general.string { sourceText = text }
-        #elseif canImport(AppKit)
-        if let text = NSPasteboard.general.string(forType: .string) { sourceText = text }
-        #endif
+        if let content = RichText.readPasteboard(keepFormatting: keepFormatting) {
+            setSource(content, text: content.string)
+        }
     }
 }

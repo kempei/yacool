@@ -47,6 +47,19 @@ actor Translator {
         onUpdate: @escaping @Sendable (String) -> Void
     ) async throws -> TranslationOutcome {
         let lines = Segmenter.split(request.text)
+        let result = try await translate(lines: lines, request: request) { outputs in
+            onUpdate(outputs.joined(separator: "\n"))
+        }
+        return TranslationOutcome(text: result.lines.joined(separator: "\n"), failedPieces: result.failedPieces)
+    }
+
+    /// 行ごとに翻訳する。行頭 (leading) はそのまま残し、本文のピースを順に訳してつなぐ。
+    /// 本文に `<iN>` の書式の印があれば、訳文でも印を保つ (崩れたら印なしで訳し直す)。
+    func translate(
+        lines: [Segmenter.Line],
+        request: TranslationRequest,
+        onUpdate: @escaping @Sendable ([String]) -> Void
+    ) async throws -> (lines: [String], failedPieces: Int) {
         let joiner = Segmenter.joiner(forTarget: request.target)
         var outputs: [String] = lines.map { $0.leading + ($0.pieces.isEmpty ? $0.body : "") }
         var failed = 0
@@ -60,15 +73,15 @@ actor Translator {
                 let result = try await translatePiece(piece, request: request) { partial in
                     var snapshot = snapshotBase
                     snapshot[lineIndex] = prefix + partial
-                    onUpdate(snapshot.joined(separator: "\n"))
+                    onUpdate(snapshot)
                 }
                 if result.failed { failed += 1 }
                 done.append(result.text)
                 outputs[lineIndex] = line.leading + done.joined(separator: joiner)
-                onUpdate(outputs.joined(separator: "\n"))
+                onUpdate(outputs)
             }
         }
-        return TranslationOutcome(text: outputs.joined(separator: "\n"), failedPieces: failed)
+        return (outputs, failed)
     }
 
     private func cacheKey(_ text: String, _ request: TranslationRequest) -> String {
@@ -96,7 +109,19 @@ actor Translator {
         }
 
         let source = TextSanitizer.sanitizeInput(original)
-        guard TextSanitizer.hasTranslatableText(source) else { return PieceResult(text: original, failed: false) }
+        guard TextSanitizer.hasTranslatableText(PlaceholderTags.strip(source)) else {
+            return PieceResult(text: original, failed: false)
+        }
+
+        // 書式の印付き: 訳文の印が原文と整合しなければ、印を外して訳し直す (sakutto と同じ方針)
+        if !PlaceholderTags.ids(in: source).isEmpty {
+            if let result = try await attempt(source: source, request: request, onPartial: onPartial),
+               PlaceholderTags.isValid(output: result, source: source) {
+                remember(key, result)
+                return PieceResult(text: result, failed: false)
+            }
+            return try await translatePiece(PlaceholderTags.strip(original), request: request, onPartial: onPartial)
+        }
 
         if let result = try await attempt(source: source, request: request, onPartial: onPartial) {
             remember(key, result)
@@ -133,8 +158,10 @@ actor Translator {
         let available = engine.contextTokens - promptTokens - 8
         guard available >= 16 else { return nil }
 
+        // 印は 1 つで 4 トークンほど使うので、その分を足す
+        let tagTokens = PlaceholderTags.ids(in: source).count * 2 * 6
         let maxTokens = min(
-            TokenEstimator.completionBudget(sourceTokens: TokenEstimator.estimate(source), target: request.target),
+            TokenEstimator.completionBudget(sourceTokens: TokenEstimator.estimate(source), target: request.target) + tagTokens,
             available)
 
         let builder = self.builder

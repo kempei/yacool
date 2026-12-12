@@ -28,6 +28,14 @@ open Yaku.xcodeproj
 | `Sources/Translation/QualityGuard.swift` | 繰り返し暴走・不可視文字暴走の検出、トークン予算 |
 | `Sources/Translation/Segmenter.swift` | 段落ごと・600 文字程度の文単位ピースに分割 |
 | `Sources/Translation/Translator.swift` | 生成 → 品質判定 → 予算を増やして再試行 → 強い整形で再試行 → だめなら原文のまま |
+| `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻す (sakutto の placeholder と同じ方式) |
+| `Sources/Rich/RichText.swift` | HTML / Web アーカイブ / RTF の読み込みと書式の正規化、書式付きでのコピー |
+| `Sources/Views/SourceTextView.swift` | 原文の入力欄。「書式を保持」のオン・オフでペーストの扱いを切り替える |
+
+## 書式付きのペースト
+
+入力欄の下の「書式を保持」をオンにすると、HTML やリッチテキストを太字・斜体・リンク・見出し・箇条書きなどの書式付きで貼り付け、訳文も同じ書式で表示する。
+書式の箇所は `<iN>` の印にしてモデルに渡し、訳文の印が崩れていたらそのピースだけ印なしで訳し直す。オフならテキストだけを貼る。
 
 ## モデルの切り替え
 

@@ -5,7 +5,6 @@ struct TranslatorView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
     @State private var copied = false
-    @FocusState private var editorFocused: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -99,12 +98,7 @@ struct TranslatorView: View {
         @Bindable var model = model
         return VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $model.sourceText)
-                    .font(.system(size: 20))
-                    .scrollContentBackground(.hidden)
-                    .focused($editorFocused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                SourceTextView()
                 if model.sourceText.isEmpty {
                     Text("翻訳するテキストを入力")
                         .font(.system(size: 20))
@@ -131,6 +125,21 @@ struct TranslatorView: View {
                     .help("消去")
                     .accessibilityLabel("消去")
                 }
+                Toggle(isOn: $model.keepFormatting) {
+                    Label(model.keepFormatting ? "書式を保持: オン" : "書式を保持: オフ",
+                          systemImage: model.keepFormatting ? "doc.richtext.fill" : "doc.plaintext")
+                        .font(.caption.weight(model.keepFormatting ? .semibold : .regular))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .foregroundStyle(model.keepFormatting ? Color.white : Color.secondary)
+                        .background(
+                            Capsule().fill(model.keepFormatting ? Color.accentColor : Color.secondary.opacity(0.15)))
+                        .contentShape(Capsule())
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .help("オンにすると、HTML やリッチテキストを太字・リンク・見出しなどの書式付きで貼り付けて翻訳します。オフならテキストだけを貼ります。")
+                .accessibilityHint("HTML を書式付きで貼り付けるかどうか")
                 Spacer()
                 Text("\(model.sourceText.count) / \(AppModel.maxCharacters)")
                     .font(.caption)
@@ -143,14 +152,6 @@ struct TranslatorView: View {
             .padding(.vertical, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("閉じる") { editorFocused = false }
-            }
-        }
-        #endif
     }
 
     // MARK: - 訳文
@@ -165,6 +166,9 @@ struct TranslatorView: View {
                     } else if model.translatedText.isEmpty {
                         Text(placeholder)
                             .foregroundStyle(.tertiary)
+                    } else if let rich = model.translatedRich {
+                        Text(rich)
+                            .textSelection(.enabled)
                     } else {
                         Text(model.translatedText)
                             .textSelection(.enabled)
