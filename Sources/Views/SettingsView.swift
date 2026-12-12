@@ -47,6 +47,7 @@ struct GeneralSettingsView: View {
 
 private struct GeneralSettingsContent: View {
     @Environment(AppModel.self) private var model
+    @State private var showLicenses = false
 
     var body: some View {
         @Bindable var model = model
@@ -66,7 +67,14 @@ private struct GeneralSettingsContent: View {
         #endif
         Section {
             LabeledContent("推論エンジン", value: "llama.cpp")
-            LabeledContent("翻訳の仕組み", value: "jammaru/sakutto を参考")
+            #if os(macOS)
+            LabeledContent("ライセンス") {
+                Button("表示…") { showLicenses = true }
+            }
+            .sheet(isPresented: $showLicenses) { LicensesSheet() }
+            #else
+            NavigationLink("ライセンス") { LicensesView() }
+            #endif
             Text("Built with PLaMo. PLaMo 3 Translate は Preferred Networks, Inc. の PLaMo Community License で提供されています。翻訳はすべて端末内で行い、入力したテキストを外部に送信しません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

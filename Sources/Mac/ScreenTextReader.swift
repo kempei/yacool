@@ -159,9 +159,15 @@ enum ScreenTextReader {
                 marked = clean(text)
             }
         }
-        if marked.contains("\n") { return marked }
+        // 文字列全体の取得は、ブラウザによっては段落や見出しの区切りが空白になる。
+        // 要素のまとまりごとに改行を入れて集めた方が行が多く、文字の量も大きく欠けていなければそちらを使う
         let collected = collectStaticText(web, limit: 20000)
-        return collected.isEmpty ? marked : collected
+        if collected.isEmpty { return marked }
+        if marked.isEmpty { return collected }
+        let markedLines = marked.split(separator: "\n").count
+        let collectedLines = collected.split(separator: "\n").count
+        if collectedLines > markedLines, collected.count * 10 >= marked.count * 6 { return collected }
+        return marked
     }
 
     private static func windowText(_ window: AXUIElement) -> String {
@@ -182,41 +188,109 @@ enum ScreenTextReader {
         return collectStaticText(window, limit: 8000)
     }
 
-    /// 表示されている文字の要素を文書順に集め、画面上の位置で改行を入れる
+    /// 表示されている文字の要素を文書順に集める。
+    /// 段落・見出し・リストの項目などのまとまりが変わり、表示が次の行に移ったところで改行を入れる。
+    /// 文字を直接含むまとまり (段落など) の中の要素 (リンク・強調など) は段落の一部とみなし、途中で改行しない。
     private static func collectStaticText(_ root: AXUIElement, limit: Int) -> String {
-        var pieces: [(String, CGRect)] = []
+        struct Piece { var text: String; var rect: CGRect; var block: Int; var lineBreak = false }
+        var pieces: [Piece] = []
         var visited = 0
-        func walk(_ node: AXUIElement, depth: Int) {
+        var nextBlock = 0
+        func walk(_ node: AXUIElement, role: String, depth: Int, block: Int, inline: Bool) {
             guard visited < limit, depth < 60 else { return }
             visited += 1
-            let role = string(node, kAXRoleAttribute) ?? ""
             if role == "AXStaticText" || role == "AXTextArea" {
-                if let value = string(node, kAXValueAttribute) ?? string(node, kAXDescriptionAttribute),
-                   !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    pieces.append((value, frame(node) ?? .zero))
+                if let value = string(node, kAXValueAttribute) ?? string(node, kAXDescriptionAttribute) {
+                    if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        pieces.append(Piece(text: value, rect: frame(node) ?? .zero, block: block))
+                    } else if value.contains("\n") {
+                        // <br> は改行だけの文字の要素になる
+                        pieces.append(Piece(text: "", rect: .zero, block: block, lineBreak: true))
+                    }
                 }
                 if role == "AXStaticText" { return }
             }
             if role == "AXImage" || role == "AXButton" || role == "AXToolbar" || singleLineRoles.contains(role) { return }
-            for child in children(node) { walk(child, depth: depth + 1) }
+            var childBlock = block
+            if !inline && role != "AXLink" {
+                nextBlock += 1
+                childBlock = nextBlock
+            }
+            let kids = children(node).map { ($0, string($0, kAXRoleAttribute) ?? "") }
+            // 直下の文字の 1 行の高さ。これがあれば段落のような、文字を直接含むまとまり
+            let hasText = kids.contains { $0.1 == "AXStaticText" }
+            let lineHeight = kids.filter { $0.1 == "AXStaticText" }
+                .compactMap { frame($0.0)?.height }.filter { $0 > minVisibleHeight }.min()
+            for (child, childRole) in kids {
+                var childInline = inline
+                if !childInline, hasText, childRole != "AXStaticText" {
+                    // 段落の中の強調・リンクなどは文字 3 行分までの高さに収まる。それより大きいものは段落の外の別のまとまり。
+                    // 画面の外にあって高さが分からない (0〜1 になる) ときは、中身が文字だけの小さな要素かどうかで決める
+                    let height = frame(child)?.height ?? 0
+                    if let lineHeight, height > minVisibleHeight {
+                        childInline = height <= lineHeight * 3.2
+                    } else {
+                        var budget = 8
+                        childInline = isSmallInline(child, depth: 0, budget: &budget)
+                    }
+                }
+                walk(child, role: childRole, depth: depth + 1, block: childBlock, inline: childInline)
+            }
         }
-        walk(root, depth: 0)
+        walk(root, role: string(root, kAXRoleAttribute) ?? "", depth: 0, block: 0, inline: false)
 
+        let noSpaceBefore: Set<Character> = [",", ".", ";", ":", "!", "?", ")", "]", "}", "%", "”", "’"]
+        let noSpaceAfter: Set<Character> = ["(", "[", "{", "“", "‘", "$"]
         var text = ""
-        var last: CGRect?
-        for (piece, rect) in pieces {
+        var last: Piece?
+        for piece in pieces {
+            if piece.lineBreak {
+                if !text.isEmpty && text.last != "\n" { text += "\n" }
+                continue
+            }
             if let last {
-                let newLine = rect.minY >= last.maxY - min(last.height, rect.height) * 0.3 || rect.minX < last.minX - 40
-                if newLine && rect != .zero {
-                    text += "\n"
-                } else if let a = text.last, let b = piece.first, !isCJK(a), !isCJK(b), !a.isWhitespace, !b.isWhitespace {
+                let rect = piece.rect
+                // 前の文字と同じ行に並んでいるか (高さの半分以上重なる)
+                let overlap = min(rect.maxY, last.rect.maxY) - max(rect.minY, last.rect.minY)
+                // Chromium は画面の外の要素を高さ 0〜1 で返すので、そのときは位置では決めず、まとまりの違いだけで改行する
+                let known = rect.height > minVisibleHeight && last.rect.height > minVisibleHeight
+                let sameRow = known && overlap >= min(rect.height, last.rect.height) * 0.5
+                if piece.block != last.block && !sameRow {
+                    if text.last != "\n" { text += "\n" }
+                    // 段落の間に余白があるところは空行にして読みやすくする
+                    let gap = rect.minY - last.rect.maxY
+                    if known && gap > min(rect.height, last.rect.height) * 0.6 && !text.hasSuffix("\n\n") { text += "\n" }
+                } else if let a = text.last, let b = piece.text.first,
+                          !isCJK(a), !isCJK(b), !a.isWhitespace, !b.isWhitespace,
+                          !noSpaceBefore.contains(b), !noSpaceAfter.contains(a) {
                     text += " "
                 }
             }
-            text += piece
-            last = rect == .zero ? last : rect
+            text += piece.text
+            last = piece
         }
         return clean(text)
+    }
+
+    /// これ以下の高さは画面の外で切り取られた要素とみなし、位置を使わない
+    private static let minVisibleHeight: CGFloat = 2
+
+    /// 段落の中の強調・リンクのような、文字だけを含む小さな要素か
+    private static func isSmallInline(_ node: AXUIElement, depth: Int, budget: inout Int) -> Bool {
+        guard depth < 3 else { return false }
+        for child in children(node) {
+            budget -= 1
+            if budget < 0 { return false }
+            switch string(child, kAXRoleAttribute) ?? "" {
+            case "AXStaticText", "AXImage":
+                continue
+            case "AXLink", "AXGroup":
+                if !isSmallInline(child, depth: depth + 1, budget: &budget) { return false }
+            default:
+                return false
+            }
+        }
+        return true
     }
 
     // MARK: - 属性の読み出し
