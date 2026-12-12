@@ -36,6 +36,12 @@ open Yaku.xcodeproj
 - 新しいモデルは `ModelCatalog.builtIn` に追記するか、設定画面の「URL からモデルを追加」で GGUF の URL を指定する。
   プロンプト形式が違うモデルは `PromptFormat` にケースを足して `PromptBuilder` を実装する。
 
+## アイコン
+
+`Resources/AppIcon.icon` は Icon Composer 形式 (Liquid Glass 対応)。原文の「A」と訳文の「訳」の 2 つの吹き出しで、
+各レイヤーの SVG は `swift scripts/make-app-icon.swift Resources/AppIcon.icon/Assets` で生成する。
+色やガラス効果は Icon Composer で `AppIcon.icon` を開いて調整できる。
+
 ## テスト
 
 ```sh

@@ -1,0 +1,32 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.10000,0.52000,0.98000,1.00000",
+      "srgb:0.02000,0.30000,0.78000,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "name" : "translation",
+      "layers" : [
+        { "name" : "glyph", "image-name" : "glyph.svg", "glass" : false },
+        { "name" : "front", "image-name" : "front.svg", "glass" : true }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : true, "value" : 0.2 },
+      "specular" : true
+    },
+    {
+      "name" : "source",
+      "layers" : [
+        { "name" : "back", "image-name" : "back.svg", "glass" : true }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.4 },
+      "translucency" : { "enabled" : true, "value" : 0.4 },
+      "specular" : true
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
