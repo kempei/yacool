@@ -1,0 +1,316 @@
+import SwiftUI
+
+struct SettingsView: View {
+    var body: some View {
+        #if os(macOS)
+        TabView {
+            ModelSettingsView()
+                .tabItem { Label("モデル", systemImage: "cpu") }
+            GlossarySettingsView()
+                .tabItem { Label("用語集", systemImage: "book") }
+            GeneralSettingsView()
+                .tabItem { Label("一般", systemImage: "gearshape") }
+        }
+        .padding()
+        #else
+        Form {
+            Section {
+                NavigationLink {
+                    ModelSettingsView().navigationTitle("モデル")
+                } label: {
+                    Label("モデル", systemImage: "cpu")
+                }
+                NavigationLink {
+                    GlossarySettingsView().navigationTitle("用語集")
+                } label: {
+                    Label("用語集", systemImage: "book")
+                }
+            }
+            GeneralSettingsView.content
+        }
+        .navigationTitle("設定")
+        #endif
+    }
+}
+
+// MARK: - 一般
+
+struct GeneralSettingsView: View {
+    var body: some View {
+        Form { Self.content }
+            .formStyle(.grouped)
+    }
+
+    @MainActor
+    static var content: some View { GeneralSettingsContent() }
+}
+
+private struct GeneralSettingsContent: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Section {
+            Toggle("翻訳先と同じ言語が入力されたら日本語⇄英語を自動で切り替える", isOn: $model.autoSwapTarget)
+            Picker("日本語の文体", selection: $model.formality) {
+                Text("自動").tag(Formality?.none)
+                ForEach(Formality.allCases, id: \.self) { formality in
+                    Text(formality.displayName).tag(Optional(formality))
+                }
+            }
+        } header: {
+            Text("翻訳")
+        }
+        Section {
+            LabeledContent("推論エンジン", value: "llama.cpp")
+            LabeledContent("翻訳の仕組み", value: "jammaru/sakutto を参考")
+            Text("Built with PLaMo. PLaMo 3 Translate は Preferred Networks, Inc. の PLaMo Community License で提供されています。翻訳はすべて端末内で行い、入力したテキストを外部に送信しません。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } header: {
+            Text("このアプリについて")
+        }
+    }
+}
+
+// MARK: - モデル
+
+struct ModelSettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var showAddCustom = false
+
+    var body: some View {
+        let store = model.store
+        Form {
+            Section {
+                ForEach(store.models) { entry in
+                    ModelRow(entry: entry)
+                }
+            } header: {
+                Text("翻訳モデル")
+            } footer: {
+                Text("ダウンロード済みのモデルを選ぶと切り替わります。使用中の容量: \(ByteCountFormatter.string(fromByteCount: store.storageUsed(), countStyle: .file))")
+            }
+
+            Section {
+                Button {
+                    showAddCustom = true
+                } label: {
+                    Label("URL からモデルを追加", systemImage: "plus")
+                }
+            } footer: {
+                Text("より良いモデルが公開されたら、GGUF ファイルの URL を指定して追加できます。プロンプト形式が同じモデル (例: PLaMo 3 Translate の新しい版) に対応しています。")
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $showAddCustom) {
+            AddCustomModelView()
+        }
+    }
+}
+
+private struct ModelRow: View {
+    @Environment(AppModel.self) private var model
+    let entry: ModelEntry
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let store = model.store
+        let state = store.state(of: entry)
+        let selected = store.selectedModelID == entry.id
+
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: selected && state == .ready ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(selected && state == .ready ? Color.accentColor : .secondary)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.displayName).font(.headline)
+                Text(entry.summary).font(.caption).foregroundStyle(.secondary)
+                if let url = entry.licenseURL {
+                    Link(entry.licenseName, destination: url).font(.caption2)
+                } else {
+                    Text(entry.licenseName).font(.caption2).foregroundStyle(.secondary)
+                }
+                statusView(state)
+            }
+            Spacer()
+            actions(state)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if state == .ready { store.selectedModelID = entry.id }
+        }
+        .confirmationDialog("\(entry.displayName) を削除しますか?", isPresented: $confirmDelete) {
+            Button("ダウンロードしたファイルを削除", role: .destructive) { store.delete(entry) }
+            if entry.isCustom {
+                Button("一覧からも削除", role: .destructive) { store.removeCustomModel(entry) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusView(_ state: ModelState) -> some View {
+        switch state {
+        case .downloading(let received, let total):
+            ProgressView(value: Double(received), total: Double(max(total, 1))) {
+                Text("\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))")
+                    .font(.caption2)
+                    .monospacedDigit()
+            }
+        case .verifying:
+            Text("検証中…").font(.caption).foregroundStyle(.secondary)
+        case .failed(let message):
+            Text(message).font(.caption).foregroundStyle(.red)
+        case .ready, .notDownloaded:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ state: ModelState) -> some View {
+        let store = model.store
+        switch state {
+        case .notDownloaded, .failed:
+            HStack {
+                Button("ダウンロード") { store.download(entry) }
+                if entry.isCustom {
+                    Button(role: .destructive) { store.removeCustomModel(entry) } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        case .downloading:
+            Button("キャンセル") { store.cancelDownload(entry) }
+        case .verifying:
+            EmptyView()
+        case .ready:
+            HStack {
+                if store.selectedModelID != entry.id {
+                    Button("使う") { store.selectedModelID = entry.id }
+                }
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .disabled(store.selectedModelID == entry.id && store.models.filter(store.isReady).count == 1)
+            }
+        }
+    }
+}
+
+private struct AddCustomModelView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var urlText = ""
+    @State private var sha256 = ""
+    @State private var contextTokens = 2048
+    @State private var format: PromptFormat = .pfml3
+
+    private var url: URL? {
+        guard let url = URL(string: urlText.trimmingCharacters(in: .whitespaces)),
+              url.scheme == "https", url.pathExtension.lowercased() == "gguf" else { return nil }
+        return url
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("表示名", text: $name)
+                TextField("GGUF の URL (https://…/*.gguf)", text: $urlText)
+                    #if os(iOS)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                TextField("SHA-256 (任意・検証用)", text: $sha256)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                Picker("プロンプト形式", selection: $format) {
+                    ForEach(PromptFormat.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                Stepper("コンテキスト長: \(contextTokens)", value: $contextTokens, in: 1024...8192, step: 1024)
+                Text("Hugging Face の場合は「resolve/<コミット>/<ファイル名>」形式の URL にすると、後から中身が変わりません。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .formStyle(.grouped)
+            .navigationTitle("モデルを追加")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("追加") {
+                        if let url {
+                            model.store.addCustomModel(
+                                name: name, url: url, sha256: sha256,
+                                contextTokens: contextTokens, format: format)
+                        }
+                        dismiss()
+                    }
+                    .disabled(url == nil)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 480, height: 380)
+        #endif
+    }
+}
+
+// MARK: - 用語集
+
+struct GlossarySettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var source = ""
+    @State private var target = ""
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                HStack {
+                    TextField("原文の語", text: $source)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    TextField("訳語", text: $target)
+                    Button {
+                        model.glossary.append(GlossaryEntry(source: source, target: target))
+                        source = ""
+                        target = ""
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(source.trimmingCharacters(in: .whitespaces).isEmpty
+                              || target.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } footer: {
+                Text("原文にこの語が含まれるとき、指定した訳語を使うようモデルに伝えます。")
+            }
+
+            if !model.glossary.isEmpty {
+                Section("登録済み") {
+                    ForEach(model.glossary) { entry in
+                        HStack {
+                            Text(entry.source)
+                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                            Text(entry.target)
+                            Spacer()
+                            Button(role: .destructive) {
+                                model.glossary.removeAll { $0.id == entry.id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

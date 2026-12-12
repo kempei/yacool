@@ -1,0 +1,318 @@
+import SwiftUI
+
+/// DeepL 風の 2 ペイン翻訳画面
+struct TranslatorView: View {
+    @Environment(AppModel.self) private var model
+    @State private var showSettings = false
+    @State private var copied = false
+    @FocusState private var editorFocused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= 640
+            VStack(spacing: 0) {
+                header
+                Divider()
+                LanguageBar()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                Divider()
+                if wide {
+                    HStack(spacing: 0) {
+                        sourcePane
+                        Divider()
+                        targetPane
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        sourcePane
+                        Divider()
+                        targetPane
+                    }
+                }
+            }
+        }
+        #if os(iOS)
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完了") { showSettings = false }
+                        }
+                    }
+            }
+        }
+        #endif
+    }
+
+    // MARK: - ヘッダー
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("Yaku")
+                .font(.title3.bold())
+            engineBadge
+            Spacer()
+            #if os(macOS)
+            SettingsLink {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.borderless)
+            .help("設定")
+            #else
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .accessibilityLabel("設定")
+            #endif
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var engineBadge: some View {
+        let name = model.store.selectedModel?.displayName ?? ""
+        switch model.engineState {
+        case .loading:
+            Label("\(name) を読み込み中", systemImage: "hourglass")
+                .badgeStyle(.orange)
+        case .ready:
+            Label(name, systemImage: "lock.shield")
+                .badgeStyle(.green)
+                .help("端末内で翻訳しています")
+        case .failed(let message):
+            Label("読み込み失敗", systemImage: "exclamationmark.triangle")
+                .badgeStyle(.red)
+                .help(message)
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    // MARK: - 原文
+
+    private var sourcePane: some View {
+        @Bindable var model = model
+        return VStack(spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $model.sourceText)
+                    .font(.system(size: 20))
+                    .scrollContentBackground(.hidden)
+                    .focused($editorFocused)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                if model.sourceText.isEmpty {
+                    Text("翻訳するテキストを入力")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 17)
+                        .padding(.vertical, 16)
+                        .allowsHitTesting(false)
+                }
+            }
+            HStack(spacing: 14) {
+                Button {
+                    model.pasteSource()
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                }
+                .help("ペースト")
+                .accessibilityLabel("ペースト")
+                if !model.sourceText.isEmpty {
+                    Button {
+                        model.clear()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .help("消去")
+                    .accessibilityLabel("消去")
+                }
+                Spacer()
+                Text("\(model.sourceText.count) / \(AppModel.maxCharacters)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(model.sourceText.count > AppModel.maxCharacters ? .red : .secondary)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("閉じる") { editorFocused = false }
+            }
+        }
+        #endif
+    }
+
+    // MARK: - 訳文
+
+    private var targetPane: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                Group {
+                    if model.translatedText.isEmpty && model.isTranslating {
+                        Text("翻訳中…")
+                            .foregroundStyle(.tertiary)
+                    } else if model.translatedText.isEmpty {
+                        Text(placeholder)
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        Text(model.translatedText)
+                            .textSelection(.enabled)
+                    }
+                }
+                .font(.system(size: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 17)
+                .padding(.vertical, 16)
+            }
+            if let error = model.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 16)
+            } else if model.failedPieces > 0 && !model.isTranslating {
+                Label("\(model.failedPieces) 箇所はうまく翻訳できなかったため原文のまま表示しています", systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 16)
+            }
+            HStack(spacing: 14) {
+                if model.isTranslating {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Spacer()
+                Button {
+                    model.copyTranslation()
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                }
+                .disabled(model.translatedText.isEmpty)
+                .help("訳文をコピー")
+                .accessibilityLabel("訳文をコピー")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.secondary.opacity(0.08))
+    }
+
+    private var placeholder: String {
+        switch model.engineState {
+        case .loading: "モデルを読み込んでいます…"
+        case .failed(let message): message
+        default: "翻訳"
+        }
+    }
+}
+
+/// 翻訳元・翻訳先の言語選択と入れ替えボタン
+struct LanguageBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 8) {
+            Menu {
+                Picker("翻訳元", selection: $model.sourceLanguage) {
+                    Text("言語を検出").tag(String?.none)
+                    Divider()
+                    ForEach(Language.all) { language in
+                        Text(language.name).tag(Optional(language.code))
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text(sourceLabel)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+
+            Button {
+                model.swapLanguages()
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+            }
+            .buttonStyle(.borderless)
+            .help("言語と内容を入れ替え")
+            .accessibilityLabel("言語を入れ替え")
+
+            Menu {
+                Picker("翻訳先", selection: $model.targetLanguage) {
+                    ForEach(Language.targets) { language in
+                        Text(language.name).tag(language.code)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text(Language.named(model.effectiveTarget)?.name ?? model.effectiveTarget)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+
+            if model.effectiveTarget == "ja" || model.effectiveTarget == "ja-easy" {
+                Menu {
+                    Picker("文体", selection: $model.formality) {
+                        Text("自動").tag(Formality?.none)
+                        ForEach(Formality.allCases, id: \.self) { formality in
+                            Text(formality.displayName).tag(Optional(formality))
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: "textformat")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("文体 (\(model.formality?.displayName ?? "自動"))")
+                .accessibilityLabel("文体")
+            }
+        }
+    }
+
+    private var sourceLabel: String {
+        if let code = model.sourceLanguage {
+            return Language.named(code)?.name ?? code
+        }
+        if let detected = model.detectedSource, let language = Language.named(detected) {
+            return "\(language.name) (検出)"
+        }
+        return "言語を検出"
+    }
+}
+
+private extension View {
+    func badgeStyle(_ color: Color) -> some View {
+        self
+            .font(.caption)
+            .labelStyle(.titleAndIcon)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
