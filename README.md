@@ -107,6 +107,8 @@ xcodebuild -project Yaku.xcodeproj -scheme Yaku -destination 'platform=macOS' te
 
 ## ライセンス
 
-- コード: sakutto (MIT) の移植部分を含む。`Resources/Licenses/` を参照。
+- コード: MIT License (`LICENSE`)。sakutto (MIT) の移植部分を含む。`Resources/Licenses/` を参照。
+- PLaMo のモデル (GGUF) はこのリポジトリに含まない。アプリが Hugging Face の公式リビジョンからダウンロードする。モデルの利用には PLaMo Community License が適用される。
+- PdfCraft: 同梱しない。設定から配布元の `pdfcraft-cli` (MIT または Apache-2.0) をダウンロードして使う。
 - PLaMo 3 Translate: PLaMo Community License (Preferred Networks, Inc.)。Built with PLaMo.
 - llama.cpp: MIT。
