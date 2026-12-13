@@ -1,7 +1,6 @@
 # Yaku
 
-原文と訳文を左右に並べて翻訳する Mac / iPhone 用アプリです。
-翻訳は、端末内の PLaMo 3 Translate (GGUF) を llama.cpp で動かすか、PLaMo API を使うかを選べます。
+オフラインまたはオンラインで原文と訳文を左右に並べて翻訳 & ファイル翻訳ができる Mac / iPhone 用アプリです。
 
 ![Yaku のデモ: 端末内での翻訳、PLaMo API での翻訳と料金の目安、ほかのアプリからのクイック翻訳、PDF のファイル翻訳](docs/demo.gif)
 
