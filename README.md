@@ -94,7 +94,7 @@ open Yaku.xcodeproj
 ## モデルの切り替え
 
 - 初回起動時に `plamo-3-translate-0.8b-Q4_K_M.gguf` をダウンロードし、Application Support/Models に保存します (iCloud バックアップの対象外)。
-- 設定 → モデルで、2B 版のダウンロードや切り替えができます。
+- Mac では、設定 → モデルで 2B 版のダウンロードや切り替えができます。iPhone / iPad では、メモリが足りず古い端末で落ちるおそれがあるため 2B 版は使わず、以前のバージョンでダウンロードした 2B 版のファイルは起動時に消します。
 - 新しいモデルを使うには、`ModelCatalog.builtIn` に追記するか、設定画面の「URL からモデルを追加」で GGUF の URL を指定します。
   プロンプト形式が違うモデルは、`PromptFormat` にケースを足して `PromptBuilder` を実装してください。
 

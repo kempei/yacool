@@ -64,6 +64,12 @@ final class ModelStore {
         var dir = directory
         try? dir.setResourceValues(values)
 
+        // 一覧から外したモデル (iPhone の 2B) のファイルを消して、容量を空ける
+        for entry in ModelCatalog.retired {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(entry.fileName))
+            FileDownloader.discardResumeData(key: entry.id, directory: directory)
+        }
+
         var custom: [ModelEntry] = []
         if let data = UserDefaults.standard.data(forKey: Keys.custom),
            let decoded = try? JSONDecoder().decode([ModelEntry].self, from: data) {

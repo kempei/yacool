@@ -52,7 +52,7 @@ enum ModelCatalog {
     static let plamo08B = ModelEntry(
         id: "plamo-3-translate-0.8b-q4_k_m",
         displayName: "PLaMo 3 Translate 0.8B",
-        summary: "軽量・高速。iPhone でも動く既定モデル (約 573 MB)",
+        summary: "軽量・高速。既定のモデル (約 573 MB)",
         url: huggingFace(
             "pfnet/plamo-3-translate-0.8b-GGUF",
             commit: "dbeb0856cb0b004b484f190bb71dd65876297013",
@@ -67,7 +67,7 @@ enum ModelCatalog {
     static let plamo2B = ModelEntry(
         id: "plamo-3-translate-2b-q4_k_m",
         displayName: "PLaMo 3 Translate 2B",
-        summary: "高品質。Mac や新しい iPhone 向け (約 1.8 GB)",
+        summary: "高品質。Mac 向け (約 1.8 GB)",
         url: huggingFace(
             "pfnet/plamo-3-translate-2b-GGUF",
             commit: "232fbd7916519edecddfdae0beae7e76fe70453f",
@@ -80,7 +80,19 @@ enum ModelCatalog {
         licenseURL: plamoLicense)
 
     /// アプリに組み込まれたモデル。新しいモデルはここに追記するか、設定画面から URL で追加する。
+    /// iPhone / iPad では 2B を使わない (メモリが足りず、古い端末で落ちるおそれがあるため)
+    #if os(iOS)
+    static let builtIn: [ModelEntry] = [plamo08B]
+    #else
     static let builtIn: [ModelEntry] = [plamo08B, plamo2B]
+    #endif
+
+    /// 一覧から外したモデル。この端末にファイルが残っていたら消す
+    #if os(iOS)
+    static let retired: [ModelEntry] = [plamo2B]
+    #else
+    static let retired: [ModelEntry] = []
+    #endif
 
     static let defaultModelID = plamo08B.id
 }
