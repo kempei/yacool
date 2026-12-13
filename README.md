@@ -7,6 +7,7 @@
 - **オフラインで翻訳できる**: 最初にモデルをダウンロードすれば、テキストもファイルもネットにつながずに訳せます。文章が端末の外に出ません。
 - **必要なときだけ高品質な API を使える**: 自分の PLaMo API キーを設定すると、より高品質な API で訳せます。月額の契約はなく、使った分だけの従量課金です。料金の目安はアプリに表示し、画面に表示した部分だけを送るので、無駄な料金がかかりません。
 - **どのアプリからでも翻訳できる (Mac)**: ショートカットキー (⌃Y) を押すと、前面のアプリで読んでいる文章や選んだ文字列をその場で訳します。
+- **ほかのアプリやショートカットから呼び出せる**: iPhone では、共有メニューの「Yaku で翻訳」で選んだ文章をその場で訳せます (PLaMo API を使います)。ショートカット・Siri・アクションボタン・コントロールセンターから、クリップボードの文章を Yaku で訳すこともできます。
 - **ファイルを見た目のまま翻訳できる (Mac)**: PDF・Word・PowerPoint を、表・図・書式を保ったまま訳して保存します (PDF は、無料の [PdfCraft](https://github.com/storytold/pdfcraft) をアプリの設定から入れると、背景を残したまま文字だけを書き換えます)。
 - **書式や長さを気にしなくてよい**: 太字・リンク・箇条書きなどの書式を保ったまま訳します。文字数の上限もありません。
 - **無料でアカウントも要らない**: 広告も登録もなく、ソースコードは MIT ライセンスで公開しています。
@@ -45,12 +46,17 @@ open Yaku.xcodeproj
 | `Sources/Translation/Chunker.swift` | 長い文章を 2,000 文字程度の区画に分けます (行の切れ目で、できれば空行の直後で切ります) |
 | `Sources/Translation/TranslationDocument.swift` | 区画ごとに訳します。端末内では全部を、API では表示している区画と 1 区画先だけを訳します |
 | `Sources/Translation/TranslationEngine.swift` | 翻訳方法 (端末内 / PLaMo API) と用途 (テキスト翻訳 / クイック翻訳) |
-| `Sources/Translation/PlamoAPI.swift` | PLaMo API のクライアントと、API で訳す `APITranslator` |
+| `Sources/Translation/PlamoAPI.swift` | PLaMo API のクライアント (共有メニューの拡張と共有します) |
+| `Sources/Translation/APITranslator.swift` | API で訳す `APITranslator` (区画・書式の印の扱い、キャッシュ) |
 | `Sources/Translation/Translator.swift` | 生成 → 品質判定 → 予算を増やして再試行 → 強い整形で再試行 → だめなら原文のまま |
 | `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻します |
 | `Sources/Rich/RichText.swift` | HTML / Web アーカイブ / RTF の読み込みと書式の正規化、書式付きでのコピー |
 | `Sources/Mac/` | クイック翻訳 (ショートカットキー・画面の文章の読み取り・浮かぶ訳文ウインドウ) |
 | `Sources/Views/SourceTextView.swift` | 原文の入力欄。「書式を保持」のオン・オフでペーストの扱いを切り替えます |
+| `Sources/Views/TranslatorView.swift` | 翻訳画面。iOS 26 / macOS 26 では Liquid Glass で表示します |
+| `Sources/Intents/YakuIntents.swift` | ショートカット・Siri 用の操作 (App Intents) |
+| `Extensions/Controls/` | コントロールセンターの「クリップボードを翻訳」(iOS 18 以降) |
+| `Extensions/Share/` | 共有メニューの「Yaku で翻訳」(iPhone。PLaMo API で訳します) |
 
 ## 書式付きのペースト
 
@@ -68,6 +74,23 @@ open Yaku.xcodeproj
 - ビルドし直してもアクセシビリティの許可が外れないよう、Mac 版も開発用証明書 (チーム 3DMS3A7V3B) で署名しています。
 - メイン画面とクイック翻訳が同時に翻訳しても壊れないよう、`LlamaEngine` は生成を 1 つずつ順番に行います。
 
+## 画面
+
+- 原文と訳文を、幅の広い画面では左右に、iPhone の縦向きのような狭い画面では上下に並べます。
+- 上下に並べているとき、訳文をスクロールし始めると、原文と言語の選択をたたんで訳文を広げます。上の「原文」バーを押すと元に戻ります。原文をスクロールし始めると、原文側を 7 割ほどに広げます。
+- iOS 26 / macOS 26 では Liquid Glass で表示します。ボタンの列はガラスのカプセルにして文章の上に浮かせ、iPhone では言語の行が「原文」バーへ形を変えます。翻訳方法のバッジは、PLaMo API のときは色付きのガラスになります。それより前の OS では、これまでの見た目のままです。
+- Mac では、翻訳方法・「ファイルを翻訳」・設定をウインドウのツールバーに置きます。
+
+## ショートカット・コントロールセンター・共有メニュー
+
+- **ショートカット・Siri・アクションボタン** (`Sources/Intents/YakuIntents.swift`): 「クリップボードを翻訳」と「テキストを翻訳」の 2 つの操作があります。どちらも Yaku を開いて、翻訳画面に文章を入れて訳します。ショートカット App に最初から並び、Siri には「Yaku で翻訳」「Yaku でクリップボードを翻訳」のように頼めます。
+- **コントロールセンター** (iOS 18 以降、`Extensions/Controls/`): 「クリップボードを翻訳」のコントロールを、コントロールセンター・ロック画面・アクションボタンに置けます。押すと `yaku://translate-clipboard` で Yaku を開きます。
+- **URL**: `yaku://translate?text=…` で開くと、その文章を訳します。`yaku://translate-clipboard` はクリップボードの文章を訳します。
+- **共有メニュー** (iPhone、`Extensions/Share/`): ほかのアプリで文章を選んで「共有」→「Yaku」を選ぶと、シートの中で訳文を表示し、コピーできます。
+  - 共有メニューから呼ばれる拡張はメモリの上限が小さく、端末内のモデルを動かせないため、PLaMo API で訳します。Yaku の設定で API キーを入れておいてください。
+  - 日本語の文章は英語に、それ以外は日本語に訳します。モデルはお試し版 (期間が過ぎたら通常版) を使います。
+  - ここで使った分は、アプリの料金の目安には入りません。
+
 ## モデルの切り替え
 
 - 初回起動時に `plamo-3-translate-0.8b-Q4_K_M.gguf` をダウンロードし、Application Support/Models に保存します (iCloud バックアップの対象外)。
@@ -78,7 +101,7 @@ open Yaku.xcodeproj
 ## PLaMo API
 
 - 設定 → 翻訳方法で、用途ごと (テキスト翻訳・クイック翻訳) に既定の翻訳方法を選べます。メイン画面ではヘッダーのバッジで、クイック翻訳ではパネルの下のメニューで、その場で切り替えられます。
-- API キーは、設定 → 翻訳方法 → PLaMo API で、端末のキーチェーンに保存されます。
+- API キーは、設定 → 翻訳方法 → PLaMo API で、端末のキーチェーンに保存されます。iPhone では共有メニューの拡張からも読めるよう、アプリと拡張で共有するキーチェーンのグループ (`com.iga-network.yaku.shared`) に置きます。以前のバージョンで保存したキーは、起動時にこのグループへ移します。
 - `POST https://api.platform.preferredai.jp/v1/chat/completions` に `plamo-3.0-translate` 系のモデルを指定し、原文を user メッセージ、言語・文体・用語集を `chat_template_kwargs` で渡して、ストリーミングで受け取ります。
 - 文字数の上限はありません。見ないまま終わった部分には料金がかかりません。全部訳したいときは「すべて翻訳」を押してください。
 - 1 区画は、改行・字下げ・`<iN>` の書式の印を保ったまま 1 回で送ります (API はこれらを保って訳します)。書式付きの原文で行の数や印がずれたときだけ、1 行ずつ訳し直します。
