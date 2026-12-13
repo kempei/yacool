@@ -30,6 +30,8 @@ targets:
       path: Config/Info.plist
       properties:
         CFBundleDisplayName: Yaku
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:

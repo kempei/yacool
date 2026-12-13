@@ -95,6 +95,21 @@ PDF・Word (.docx)・PowerPoint (.pptx) を訳して、同じフォルダに「�
 毛並みは固定シードの乱数で引いた線なので毎回同じ絵になる。SVG は `swift scripts/make-app-icon.swift Resources/AppIcon.icon/Assets` で生成する。
 色やガラス効果は Icon Composer で `AppIcon.icon` を開いて調整できる。
 
+## 配布用の DMG (Mac)
+
+`scripts/make-dmg.sh` で、Developer ID で署名して Apple の公証を受けた DMG を `.build/release/Yaku-<版>.dmg` に作る (SHA-256 も `.sha256` に書く)。版は `project.yml` の `MARKETING_VERSION`。できた DMG を GitHub の Releases に置く。モデルは DMG に入れず、アプリが初回起動時にダウンロードする。
+
+前もって一度だけ用意する:
+
+1. **Developer ID Application 証明書**: Xcode → Settings → Accounts → チーム → Manage Certificates → + → Developer ID Application (Apple Developer Program のアカウント所有者だけが作れる)。
+2. **公証用の認証情報**: [appleid.apple.com](https://appleid.apple.com) でアプリ用パスワードを作り、ターミナルで次を実行してキーチェーンに保存する (パスワードは聞かれたときに入力する)。
+
+   ```sh
+   xcrun notarytool store-credentials yaku-notary --apple-id <Apple ID> --team-id 3DMS3A7V3B
+   ```
+
+`SKIP_NOTARIZE=1 scripts/make-dmg.sh` は署名と公証をせずに DMG を作る (中身を確かめるため。配布には使わない)。iPhone 版は DMG では配れない (App Store / TestFlight)。
+
 ## テスト
 
 ```sh
