@@ -119,3 +119,29 @@ private final class UsageBox: @unchecked Sendable {
     func append(_ event: PlamoUsageEvent) { lock.lock(); events.append(event); lock.unlock() }
     var all: [PlamoUsageEvent] { lock.lock(); defer { lock.unlock() }; return events }
 }
+
+extension PlamoAPILiveTests {
+    /// 見本の PDF・Word・PowerPoint を実際の API で訳す (書き出したファイルの場所を出力する)
+    @MainActor
+    @Test(.enabled(if: PlamoAPILiveTests.available))
+    func translatesFilesWithAPI() async throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("YakuFiles-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let engine = APITranslator(client: PlamoAPIClient(apiKey: Self.apiKey ?? "", model: .trial))
+        for name in ["sample.docx", "sample.pptx", "sample.pdf"] {
+            let source = dir.appendingPathComponent(name)
+            try FileManager.default.copyItem(at: fixtures.appendingPathComponent(name), to: source)
+            let job = FileTranslationJob(source: source, engineKind: .api)
+            job.start(engine: engine) { sample in
+                TranslationRequest(text: sample, source: "en", target: "ja", formality: nil, glossary: [])
+            }
+            for _ in 0..<600 where job.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+            guard case .done(let output) = job.phase else {
+                Issue.record("\(name): \(job.phase)")
+                continue
+            }
+            print("[file translation] \(output.path)")
+        }
+    }
+}

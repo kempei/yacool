@@ -196,6 +196,7 @@ private struct GeneralSettingsContent: View {
         }
         #if os(macOS)
         QuickTranslateSettingsSection()
+        PdfCraftSettingsSection()
         #endif
         Section {
             LabeledContent("推論エンジン", value: "llama.cpp")

@@ -34,6 +34,17 @@ struct TranslatorView: View {
                 }
             }
         }
+        #if os(macOS)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, FileTranslation.isSupported(url) else { return false }
+            model.translateFile(url)
+            return true
+        }
+        .sheet(item: Binding(get: { model.fileJob }, set: { if $0 == nil { model.dismissFileJob() } })) { job in
+            FileTranslationSheet(job: job)
+                .interactiveDismissDisabled(job.isRunning)
+        }
+        #endif
         #if os(iOS)
         .sheet(isPresented: $showSettings) {
             NavigationStack {
@@ -57,6 +68,13 @@ struct TranslatorView: View {
             engineBadge
             Spacer()
             #if os(macOS)
+            Button {
+                if let url = FileTranslation.chooseFile() { model.translateFile(url) }
+            } label: {
+                Label("ファイルを翻訳", systemImage: "doc.text")
+            }
+            .buttonStyle(.borderless)
+            .help("PDF・Word・PowerPoint のファイルを訳して「名前_ja」のように保存する (⌘O)。ウインドウにドロップしても訳せます")
             SettingsLink {
                 Image(systemName: "gearshape")
             }

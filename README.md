@@ -72,6 +72,17 @@ open Yaku.xcodeproj
 - 料金の目安: API の応答の最後に入る使用量 (入力・出力のトークン数) を記録し、通常版 `plamo-3.0-translate` の Standard プランの単価 (100 万トークンあたり入力 60 円・出力 250 円、税抜、2026-12 時点) で計算して表示する。お試し版を使っていても通常版の単価で計算する参考値。アプリを起動してからの分と、月ごと (日本時間で区切る) の累計を UserDefaults に保存する。入力を直して途中で止めた翻訳は使用量が返らないので、それまでの実測の「1 文字あたりのトークン数」から見積もる。単価は `PlamoPricing` (`Sources/Translation/PlamoUsage.swift`)。
 - お試し版のモデルは、無料プランでも送った文章と訳文が学習に使われない。無料プランで通常版を使うと学習に使われることがある (設定画面にも注意書きを出している)。
 
+## ファイルの翻訳 (Mac)
+
+PDF・Word (.docx)・PowerPoint (.pptx) を訳して、同じフォルダに「名前_ja.拡張子」(翻訳先が英語なら `_en`) として保存する。⌘O・ヘッダーの「ファイルを翻訳」・ウインドウへのドロップで始める。翻訳方法はメイン画面で選んでいるもの (端末内のモデル / PLaMo API) を使う。
+
+- **Word・PowerPoint** (`Sources/Mac/Files/OfficeFile.swift`): ZIP を展開して XML の段落 (`w:p` / `a:p`) の文字だけを訳文に置き換える。表・図・段落の書式はそのまま。太字やリンクなど書式の違う部分は `<iN>` の印でモデルに渡し、訳文でも同じ書式のランに戻す。タブ・改行・図の前後は別々に訳す。対象は本文・ヘッダー・フッター・脚注 (Word)、スライドとノート (PowerPoint)。
+- **PDF**: [PdfCraft](https://github.com/storytold/pdfcraft) の `pdfcraft-cli` があればそれを使い、なければ PDFKit で描く。
+  - **PdfCraft あり** (`Sources/Mac/Files/PdfCraftPDFFile.swift`, `PdfCraft.swift`): `pdfcraft-cli mcp` を起動し、`text_paragraphs` で段落を読み、`text_edit` で段落の文字を描く命令そのものを訳文に書き換える。背景・文字の色・位置は残り、元の文章はファイルから消える。日本語の字形は PdfCraft の配布版に入っているフォントから補う。描けない文字 (絵文字など) で断られたらその文字を除いてやり直し、それでも断られた段落だけ下の方法で描く。`run --script` は 1 か所失敗すると後を全部止めるので、1 つずつ結果を受け取れる MCP で呼ぶ。
+  - **PdfCraft なし** (`Sources/Mac/Files/PDFFile.swift`): 近い行を段落にまとめ、元のページの上でその場所を白く塗って訳文を描く。収まらないときは文字を小さくする。元の文字はページの中に残る (見えないが検索・コピーには出る)。
+  - `pdfcraft-cli` は、設定の「一般 → PDF の翻訳」の「入れる」で、GitHub の最新版の `pdfcraft-cli-<版>-macos-universal.zip` を `~/Library/Application Support/Yaku/PdfCraft/` に入れる (`PdfCraftInstaller.swift`)。配布元の SHA256SUMS.txt と照らし、開発元 (Team ID DJ6XS33FX8) の Developer ID 署名を確かめてから入れる。PdfCraft.app (DMG) にはコマンドが入っていないので使えない。探す順は、環境変数 `YAKU_PDFCRAFT_CLI`、設定で選んだ場所、Yaku が入れた場所、`/opt/homebrew/bin` など。アプリには同梱しない (展開すると 200 MB ほどある)。
+  - 画像だけの PDF やパスワード付きの PDF は訳せない。
+
 ## 長い文章
 
 文字数の上限はない。端末内のモデルでも区画に分けて上から順に訳し、スクロールした先の区画を優先する。まだ訳していない区画は原文を薄く表示する。
@@ -91,6 +102,7 @@ xcodebuild -project Yaku.xcodeproj -scheme Yaku -destination 'platform=macOS' te
 ```
 
 `RealModelTests` は Mac のアプリコンテナにモデルがダウンロード済みのときだけ実モデルで翻訳する。
+`PdfCraftTests` は `pdfcraft-cli` が見つかるときだけ動く。入れていなければ `TEST_RUNNER_YAKU_PDFCRAFT_CLI=/path/to/pdfcraft-cli xcodebuild … test` のように場所を渡す。
 `PlamoAPILiveTests` はリポジトリ直下の `.env` に `PLAMO_API_KEY=…` があるときだけ実際の API (お試し版のモデル) で翻訳する。`.env` はコミットしない。
 
 ## ライセンス

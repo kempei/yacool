@@ -333,6 +333,39 @@ final class AppModel {
         return targetLanguage
     }
 
+    #if os(macOS)
+    // MARK: - ファイルの翻訳
+
+    /// 実行中・直前のファイルの翻訳
+    private(set) var fileJob: FileTranslationJob?
+
+    /// PDF・Word・PowerPoint を、メイン画面で選んでいる翻訳方法で訳す
+    func translateFile(_ url: URL) {
+        if fileJob?.isRunning == true { return }
+        let kind = textEngine
+        let job = FileTranslationJob(source: url, engineKind: kind)
+        fileJob = job
+        guard FileTranslation.isSupported(url) else {
+            job.fail(FileTranslationError.unsupported.localizedDescription)
+            return
+        }
+        do {
+            let engine = try self.engine(kind)
+            job.start(engine: engine) { [weak self] sample in
+                guard let self else { return TranslationRequest(text: sample, source: nil, target: "ja", formality: nil, glossary: []) }
+                return self.makeRequest(text: sample, source: self.sourceLanguage).request
+            }
+        } catch {
+            job.fail(error.localizedDescription)
+        }
+    }
+
+    func dismissFileJob() {
+        fileJob?.cancel()
+        fileJob = nil
+    }
+    #endif
+
     /// 原文と訳文を入れ替える
     func swapLanguages() {
         let newSource = effectiveTarget == "ja-easy" ? "ja" : effectiveTarget

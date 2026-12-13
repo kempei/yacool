@@ -28,6 +28,12 @@ struct YakuApp: App {
         #if os(macOS)
         .defaultSize(width: 1000, height: 620)
         .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("ファイルを翻訳…") {
+                    if let url = FileTranslation.chooseFile() { model.translateFile(url) }
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
             CommandGroup(after: .pasteboard) {
                 Button("訳文をコピー") { model.copyTranslation() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
