@@ -11,9 +11,12 @@ struct SourceTextView: View {
     @Environment(AppModel.self) private var model
     /// 訳文と同期してスクロールするとき
     var sync: ScrollSync?
+    /// 指でスクロールし始めたとき (iPhone / iPad だけ。内容が表示領域に収まっているときは呼ばない)
+    var onUserScroll: (() -> Void)?
 
     var body: some View {
-        Representable(model: model, revision: model.sourceRevision, keepFormatting: model.keepFormatting, sync: sync)
+        Representable(model: model, revision: model.sourceRevision, keepFormatting: model.keepFormatting, sync: sync,
+                      onUserScroll: onUserScroll)
     }
 }
 
@@ -111,6 +114,7 @@ private struct Representable: UIViewRepresentable {
     let revision: Int
     let keepFormatting: Bool
     let sync: ScrollSync?
+    var onUserScroll: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -138,10 +142,12 @@ private struct Representable: UIViewRepresentable {
         context.coordinator.revision = revision
         context.coordinator.view = view
         context.coordinator.attach(sync)
+        context.coordinator.onUserScroll = onUserScroll
         return view
     }
 
     func updateUIView(_ view: PastingTextView, context: Context) {
+        context.coordinator.onUserScroll = onUserScroll
         view.keepFormatting = keepFormatting
         if context.coordinator.revision != revision {
             context.coordinator.revision = revision
@@ -171,8 +177,15 @@ private struct Representable: UIViewRepresentable {
             edited(textView.attributedText)
         }
 
+        var onUserScroll: (() -> Void)?
+
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             sync?.sourceDidScroll()
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            let visible = scrollView.bounds.height - scrollView.adjustedContentInset.top - scrollView.adjustedContentInset.bottom
+            if scrollView.contentSize.height > visible + 1 { onUserScroll?() }
         }
 
         func attach(_ sync: ScrollSync?) {
@@ -242,6 +255,7 @@ private struct Representable: NSViewRepresentable {
     let revision: Int
     let keepFormatting: Bool
     let sync: ScrollSync?
+    var onUserScroll: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 

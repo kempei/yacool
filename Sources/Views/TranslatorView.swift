@@ -7,18 +7,26 @@ struct TranslatorView: View {
     @State private var copied = false
     /// 左右に並べているときの原文と訳文の同期スクロール
     @State private var sync = ScrollSync()
+    /// 縦に並べているとき、どちらを読んでいるか。訳文をスクロールし始めたら原文側をたたんで訳文を広げ、
+    /// 原文をスクロールし始めたら原文側を少し広げる
+    @State private var reading = Reading.both
+
+    enum Reading { case both, source, translation }
 
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width >= 640
             let _ = sync.enabled = wide
+            let collapsed = !wide && reading == .translation
             VStack(spacing: 0) {
-                header
-                Divider()
-                LanguageBar()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                Divider()
+                if !collapsed {
+                    header
+                    Divider()
+                    LanguageBar()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                    Divider()
+                }
                 if wide {
                     HStack(spacing: 0) {
                         sourcePane
@@ -26,13 +34,24 @@ struct TranslatorView: View {
                         targetPane
                     }
                 } else {
-                    VStack(spacing: 0) {
-                        sourcePane
-                        Divider()
-                        targetPane
+                    // 訳文の読んでいる位置を保つため、たたんでも訳文は同じビューのまま
+                    GeometryReader { panes in
+                        VStack(spacing: 0) {
+                            if collapsed {
+                                collapsedSourceBar
+                            } else {
+                                sourcePane
+                                    .frame(height: panes.size.height * (reading == .source ? 0.68 : 0.5))
+                            }
+                            Divider()
+                            targetPane
+                        }
                     }
                 }
             }
+        }
+        .onChange(of: model.sourceText.isEmpty) { _, empty in
+            if empty { setReading(.both) }
         }
         #if os(macOS)
         .dropDestination(for: URL.self) { urls, _ in
@@ -150,7 +169,7 @@ struct TranslatorView: View {
         @Bindable var model = model
         return VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                SourceTextView(sync: sync)
+                SourceTextView(sync: sync, onUserScroll: { setReading(.source) })
                 if model.sourceText.isEmpty {
                     Text("翻訳するテキストを入力")
                         .font(.system(size: 20))
@@ -206,12 +225,46 @@ struct TranslatorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// 原文側をたたんだときに出す 1 行。押すと元に戻す
+    private var collapsedSourceBar: some View {
+        Button {
+            setReading(.both)
+        } label: {
+            HStack(spacing: 8) {
+                Text(model.sourceText.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Label("原文", systemImage: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("原文と言語の選択を表示")
+    }
+
+    /// 訳文を指でスクロールし始めたら原文側をたたむ (縦に並べているときだけ)。
+    /// 訳文が画面に収まっているときはたたまない。
+    private func translationScrollBegan(contentHeight: CGFloat, viewportHeight: CGFloat) {
+        guard contentHeight > viewportHeight + 1 else { return }
+        setReading(.translation)
+    }
+
+    private func setReading(_ new: Reading) {
+        guard reading != new else { return }
+        withAnimation(.snappy) { reading = new }
+    }
+
     // MARK: - 訳文
 
     private var targetPane: some View {
         VStack(spacing: 0) {
             if #available(macOS 15, iOS 18, *), let document = model.document {
-                SyncedTranslationScroll(document: document, sync: sync)
+                SyncedTranslationScroll(document: document, sync: sync, onUserScroll: translationScrollBegan)
             } else {
                 ScrollView {
                     Group {
@@ -227,6 +280,7 @@ struct TranslatorView: View {
                     .padding(.horizontal, 17)
                     .padding(.vertical, 16)
                 }
+                .onUserScroll(translationScrollBegan)
             }
             if let error = model.errorMessage {
                 HStack(spacing: 8) {
@@ -380,5 +434,21 @@ private extension View {
             .padding(.vertical, 3)
             .background(color.opacity(0.15), in: Capsule())
             .foregroundStyle(color)
+    }
+}
+
+extension View {
+    /// 指でスクロールし始めたときに、内容と表示領域の高さを渡して呼ぶ (iOS 18 / macOS 15 以降)
+    @ViewBuilder
+    func onUserScroll(_ action: @escaping (_ contentHeight: CGFloat, _ viewportHeight: CGFloat) -> Void) -> some View {
+        if #available(macOS 15, iOS 18, *) {
+            onScrollPhaseChange { _, phase, context in
+                if phase == .interacting {
+                    action(context.geometry.contentSize.height, context.geometry.containerSize.height)
+                }
+            }
+        } else {
+            self
+        }
     }
 }

@@ -281,6 +281,8 @@ final class ScrollSync {
 struct SyncedTranslationScroll: View {
     let document: TranslationDocument
     let sync: ScrollSync
+    /// 指でスクロールし始めたとき (内容の高さ, 表示領域の高さ)
+    var onUserScroll: (CGFloat, CGFloat) -> Void = { _, _ in }
     @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
@@ -300,6 +302,7 @@ struct SyncedTranslationScroll: View {
             .coordinateSpace(name: Self.space)
         }
         .scrollPosition($position)
+        .onUserScroll(onUserScroll)
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
             sync.targetDidScroll(
                 top: geometry.visibleRect.minY, viewport: geometry.visibleRect.height,
