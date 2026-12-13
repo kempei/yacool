@@ -216,7 +216,7 @@ final class AppModel {
 
     // MARK: - 翻訳
 
-    /// 入力の 0.5 秒後に翻訳する (DeepL のように打ち終わりを待つ)
+    /// 入力の 0.5 秒後に翻訳する (打ち終わりを待つ)
     private func scheduleTranslation(delay: Duration = .milliseconds(500)) {
         translationTask?.cancel()
         // 前の訳文は表示したまま、翻訳 (API の送信) だけを止める

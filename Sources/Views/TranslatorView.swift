@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// DeepL 風の 2 ペイン翻訳画面
+/// 原文と訳文を左右に並べる翻訳画面
 struct TranslatorView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false

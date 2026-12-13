@@ -1,8 +1,7 @@
 # Yaku
 
-DeepL のような 2 ペイン UI で翻訳する Mac / iPhone 用アプリ。
-翻訳は端末内の PLaMo 3 Translate (GGUF) を llama.cpp で動かすか、PLaMo API を使うかを選べる。翻訳の仕組みと品質担保は
-[jammaru/sakutto](https://github.com/jammaru/sakutto) (MIT) を参考に Swift へ移植した。
+原文と訳文を左右に並べて翻訳する Mac / iPhone 用アプリ。
+翻訳は端末内の PLaMo 3 Translate (GGUF) を llama.cpp で動かすか、PLaMo API を使うかを選べる。
 
 ## ダウンロード (Mac)
 
@@ -28,7 +27,7 @@ open Yaku.xcodeproj
 
 | パス | 内容 |
 | --- | --- |
-| `Sources/Models/ModelCatalog.swift` | モデル一覧。URL はコミット固定、サイズと SHA-256 も固定 (sakutto の catalog と同じ公式リビジョン) |
+| `Sources/Models/ModelCatalog.swift` | モデル一覧。URL はコミット固定、サイズと SHA-256 も固定 (Hugging Face の公式リビジョン) |
 | `Sources/Models/ModelStore.swift` | ダウンロード (進捗・中断からの再開)・サイズ / GGUF / SHA-256 検証・選択・カスタムモデル |
 | `Sources/Engine/LlamaEngine.swift` | llama.cpp ラッパー。貪欲法 (temperature 0)、停止トークン、ストリーミング |
 | `Sources/Translation/PFML3.swift` | PLaMo の PFML3 プロンプト (言語・文体・用語集・コンテキスト) |
@@ -40,7 +39,7 @@ open Yaku.xcodeproj
 | `Sources/Translation/TranslationEngine.swift` | 翻訳方法 (端末内 / PLaMo API) と用途 (テキスト翻訳 / クイック翻訳) |
 | `Sources/Translation/PlamoAPI.swift` | PLaMo API のクライアントと、API で訳す `APITranslator` |
 | `Sources/Translation/Translator.swift` | 生成 → 品質判定 → 予算を増やして再試行 → 強い整形で再試行 → だめなら原文のまま |
-| `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻す (sakutto の placeholder と同じ方式) |
+| `Sources/Rich/InlineMarkup.swift` | 書式付きの原文を `<i1>…</i1>` の印付きの行に変換し、訳文の印から書式を戻す |
 | `Sources/Rich/RichText.swift` | HTML / Web アーカイブ / RTF の読み込みと書式の正規化、書式付きでのコピー |
 | `Sources/Mac/` | クイック翻訳 (ショートカットキー・画面の文章の読み取り・浮かぶ訳文ウインドウ) |
 | `Sources/Views/SourceTextView.swift` | 原文の入力欄。「書式を保持」のオン・オフでペーストの扱いを切り替える |
@@ -130,7 +129,7 @@ xcodebuild -project Yaku.xcodeproj -scheme Yaku -destination 'platform=macOS' te
 
 ## ライセンス
 
-- コード: MIT License (`LICENSE`)。sakutto (MIT) の移植部分を含む。`Resources/Licenses/` を参照。
+- コード: MIT License (`LICENSE`)。[jammaru/sakutto](https://github.com/jammaru/sakutto) (MIT) から移植したコードを含む。`Resources/Licenses/` を参照。
 - PLaMo のモデル (GGUF) はこのリポジトリに含まない。アプリが Hugging Face の公式リビジョンからダウンロードする。モデルの利用には PLaMo Community License が適用される。
 - PdfCraft: 同梱しない。設定から配布元の `pdfcraft-cli` (MIT または Apache-2.0) をダウンロードして使う。
 - PLaMo 3 Translate: PLaMo Community License (Preferred Networks, Inc.)。Built with PLaMo.
