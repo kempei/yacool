@@ -4,6 +4,14 @@ DeepL のような 2 ペイン UI で翻訳する Mac / iPhone 用アプリ。
 翻訳は端末内の PLaMo 3 Translate (GGUF) を llama.cpp で動かすか、PLaMo API を使うかを選べる。翻訳の仕組みと品質担保は
 [jammaru/sakutto](https://github.com/jammaru/sakutto) (MIT) を参考に Swift へ移植した。
 
+## ダウンロード (Mac)
+
+**[最新版をダウンロード](https://github.com/kempei/yaku/releases/latest)** (macOS 14 以降、Apple Silicon / Intel)
+
+- Releases のページから `Yaku-<版>.dmg` を取り、開いて Yaku を「アプリケーション」にドラッグする。Apple の公証済み。
+- 初回起動時に翻訳モデル (PLaMo 3 Translate) を Hugging Face からダウンロードする。モデルは DMG に含まれない。
+- iPhone 版は配布していない。下の手順でビルドする。
+
 ## ビルド
 
 ```sh
