@@ -42,6 +42,8 @@ final class ShareViewController: UIViewController {
 final class ShareTranslation {
     enum Phase: Equatable {
         case waiting
+        /// PLaMo API に送る前の同意を待っている
+        case needsConsent
         case translating
         case done
         case failed(String)
@@ -63,8 +65,24 @@ final class ShareTranslation {
             return
         }
         // 日本語の文章は英語に、それ以外は日本語に訳す
+        target = Language.detect(text) == "ja" ? "en" : "ja"
+        // 拡張の設定はアプリとは別に保存されるので、拡張でも一度同意をもらう
+        guard UserDefaults.standard.bool(forKey: APIConsentView.defaultsKey) else {
+            phase = .needsConsent
+            return
+        }
+        await translate(key: key)
+    }
+
+    func agreeToSend() async {
+        UserDefaults.standard.set(true, forKey: APIConsentView.defaultsKey)
+        guard let key = APIKeyStore.load() else { return }
+        await translate(key: key)
+    }
+
+    private func translate(key: String) async {
+        let text = source
         let detected = Language.detect(text)
-        target = detected == "ja" ? "en" : "ja"
         phase = .translating
         let client = PlamoAPIClient(apiKey: key, model: .trial)
         do {
@@ -107,6 +125,10 @@ struct ShareTranslationView: View {
                         }
                     }
                     switch state.phase {
+                    case .needsConsent:
+                        APIConsentView(
+                            agree: { Task { await state.agreeToSend() } },
+                            decline: close)
                     case .failed(let message):
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)

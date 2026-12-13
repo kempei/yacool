@@ -47,6 +47,8 @@ struct EngineSettingsView: View {
     @State private var keyInput = ""
     @State private var editingKey = false
     @State private var status: KeyStatus = .none
+    /// PLaMo API を使う前の同意
+    @State private var consentRequest: APIConsentRequest?
 
     enum KeyStatus: Equatable {
         case none
@@ -62,7 +64,13 @@ struct EngineSettingsView: View {
                 ForEach(TranslationPurpose.available) { purpose in
                     Picker(purpose.displayName, selection: Binding(
                         get: { model.defaultEngine(for: purpose) },
-                        set: { model.setDefaultEngine($0, for: purpose) })
+                        set: { kind in
+                            if kind == .api, !model.apiConsentGiven {
+                                consentRequest = APIConsentRequest(run: { model.setDefaultEngine(.api, for: purpose) })
+                            } else {
+                                model.setDefaultEngine(kind, for: purpose)
+                            }
+                        })
                     ) {
                         ForEach(EngineKind.allCases) { kind in
                             Text(kind.displayName).tag(kind)
@@ -138,6 +146,7 @@ struct EngineSettingsView: View {
             APIUsageSection(ledger: model.apiUsage)
         }
         .formStyle(.grouped)
+        .apiConsentSheet($consentRequest) { model.setAPIConsent(true) }
     }
 
     private var purposeFooter: String {
@@ -149,6 +158,11 @@ struct EngineSettingsView: View {
     }
 
     private func checkAndSave() {
+        // キーを確かめるにも API に送るので、先に同意をもらう
+        guard model.apiConsentGiven else {
+            consentRequest = APIConsentRequest(run: { checkAndSave() })
+            return
+        }
         let key = keyInput
         status = .checking
         Task {
@@ -208,7 +222,7 @@ private struct GeneralSettingsContent: View {
             #else
             NavigationLink("ライセンス") { LicensesView() }
             #endif
-            Text("Built with PLaMo. PLaMo 3 Translate は Preferred Networks, Inc. の PLaMo Community License で提供されています。翻訳はすべて端末内で行い、入力したテキストを外部に送信しません。")
+            Text("Built with PLaMo. PLaMo 3 Translate は Preferred Networks, Inc. の PLaMo Community License で提供されています。端末内のモデルで訳すときは、文章を端末の外に送りません。PLaMo API を使うときだけ、文章を Preferred Networks の PLaMo API に送ります。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         } header: {

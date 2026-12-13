@@ -50,6 +50,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSHumanReadableCopyright: "Built with PLaMo."
+        # 暗号化は HTTPS (OS の機能) だけなので、輸出規制の申告は不要
+        ITSAppUsesNonExemptEncryption: false
         # ショートカットやコントロールから開くための yaku:// の URL
         CFBundleURLTypes:
           - CFBundleURLName: com.iga-network.yaku
@@ -100,6 +102,8 @@ targets:
       - path: Sources/Translation/PFML3.swift
       - path: Sources/Translation/TextSanitizer.swift
       - path: Sources/Translation/Languages.swift
+      # PLaMo API に送る前の同意の画面
+      - path: Sources/Views/APIConsentView.swift
     info:
       path: Config/Share-Info.plist
       properties:

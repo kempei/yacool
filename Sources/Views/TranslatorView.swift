@@ -14,6 +14,8 @@ struct TranslatorView: View {
     @State private var finishedCount = 0
     /// 言語の行と「原文」バーをガラスで形を変えながら入れ替えるため
     @Namespace private var glassSpace
+    /// PLaMo API に切り替える前の同意
+    @State private var consentRequest: APIConsentRequest?
 
     enum Reading { case both, source, translation }
 
@@ -50,6 +52,13 @@ struct TranslatorView: View {
                         }
                     }
                 }
+            }
+        }
+        .apiConsentSheet($consentRequest) { model.setAPIConsent(true) }
+        .onAppear {
+            // 前回 API を使っていて、まだ同意していないとき (同意画面を入れる前の版から更新した場合)
+            if model.textEngine == .api, !model.apiConsentGiven {
+                consentRequest = APIConsentRequest(run: {}, cancel: { model.textEngine = .local })
             }
         }
         .onChange(of: model.sourceText.isEmpty) { _, empty in
@@ -137,7 +146,16 @@ struct TranslatorView: View {
     private var engineBadge: some View {
         @Bindable var model = model
         let menu = Menu {
-            Picker("翻訳方法", selection: $model.textEngine) {
+            Picker("翻訳方法", selection: Binding(
+                get: { model.textEngine },
+                set: { kind in
+                    if kind == .api, !model.apiConsentGiven {
+                        consentRequest = APIConsentRequest(run: { model.textEngine = .api })
+                    } else {
+                        model.textEngine = kind
+                    }
+                })
+            ) {
                 ForEach(EngineKind.allCases) { kind in
                     Label(engineTitle(kind), systemImage: kind.systemImage).tag(kind)
                 }

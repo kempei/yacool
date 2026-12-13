@@ -68,7 +68,16 @@ struct RootView: View {
                 TranslatorView()
             }
         }
-        .onAppear { model.loadSelectedModel() }
+        .onAppear {
+            model.loadSelectedModel()
+            #if DEBUG
+            // App Store のスクリーンショット用: `-YakuDemoTextFile <path>` で、その文章を訳す
+            if let path = UserDefaults.standard.string(forKey: "YakuDemoTextFile"),
+               let text = try? String(contentsOfFile: path, encoding: .utf8) {
+                model.translateExternal(text)
+            }
+            #endif
+        }
         .onOpenURL { model.handle($0) }
         .onChange(of: model.store.selectedModelID) { model.loadSelectedModel() }
         .onChange(of: model.needsSetup) { model.loadSelectedModel() }

@@ -11,6 +11,11 @@ enum QuickTranslateError: Error, LocalizedError {
     var errorDescription: String? { "端末内の翻訳モデルを読み込み中です。少し待ってからもう一度お試しください。" }
 }
 
+/// PLaMo API に送る前の同意がまだないとき
+struct APIConsentRequired: Error, LocalizedError {
+    var errorDescription: String? { "PLaMo API に文章を送るには、送信への同意が必要です。設定の「翻訳方法」から PLaMo API を選び直してください。" }
+}
+
 /// 画面全体の状態。入力・言語設定・翻訳の実行とエンジンの読み込みを持つ。
 @MainActor
 @Observable
@@ -79,6 +84,14 @@ final class AppModel {
         }
     }
     private(set) var hasAPIKey = false
+    /// PLaMo API に文章を送ることに同意したか (App Store の審査ガイドライン 5.1.2(i): 外部の AI に送る前に許可を得る)
+    private(set) var apiConsentGiven = UserDefaults.standard.bool(forKey: APIConsentView.defaultsKey)
+
+    func setAPIConsent(_ given: Bool) {
+        apiConsentGiven = given
+        UserDefaults.standard.set(given, forKey: APIConsentView.defaultsKey)
+        if given, textEngine == .api { retranslate() }
+    }
     private var apiTranslator: APITranslator?
     /// API の使用量と料金の目安
     let apiUsage = PlamoUsageLedger()
@@ -158,6 +171,7 @@ final class AppModel {
             guard let translator else { throw QuickTranslateError.modelNotReady }
             return translator
         case .api:
+            guard apiConsentGiven else { throw APIConsentRequired() }
             if let apiTranslator { return apiTranslator }
             guard let key = APIKeyStore.load() else {
                 hasAPIKey = false
