@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 原文と訳文を左右に並べる翻訳画面
+/// 原文と訳文を左右 (狭い画面では上下) に並べる翻訳画面
 struct TranslatorView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
@@ -10,6 +10,10 @@ struct TranslatorView: View {
     /// 縦に並べているとき、どちらを読んでいるか。訳文をスクロールし始めたら原文側をたたんで訳文を広げ、
     /// 原文をスクロールし始めたら原文側を少し広げる
     @State private var reading = Reading.both
+    /// 翻訳が終わった回数 (iPhone で軽く振動させるため)
+    @State private var finishedCount = 0
+    /// 言語の行と「原文」バーをガラスで形を変えながら入れ替えるため
+    @Namespace private var glassSpace
 
     enum Reading { case both, source, translation }
 
@@ -19,14 +23,14 @@ struct TranslatorView: View {
             let _ = sync.enabled = wide
             let collapsed = !wide && reading == .translation
             VStack(spacing: 0) {
+                #if os(iOS)
                 if !collapsed {
                     header
-                    Divider()
-                    LanguageBar()
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                    Divider()
+                    if !floatingBars { Divider() }
                 }
+                #endif
+                topBar(collapsed: collapsed)
+                if !floatingBars { Divider() }
                 if wide {
                     HStack(spacing: 0) {
                         sourcePane
@@ -37,13 +41,11 @@ struct TranslatorView: View {
                     // 訳文の読んでいる位置を保つため、たたんでも訳文は同じビューのまま
                     GeometryReader { panes in
                         VStack(spacing: 0) {
-                            if collapsed {
-                                collapsedSourceBar
-                            } else {
+                            if !collapsed {
                                 sourcePane
                                     .frame(height: panes.size.height * (reading == .source ? 0.68 : 0.5))
+                                Divider()
                             }
-                            Divider()
                             targetPane
                         }
                     }
@@ -53,7 +55,16 @@ struct TranslatorView: View {
         .onChange(of: model.sourceText.isEmpty) { _, empty in
             if empty { setReading(.both) }
         }
+        .onChange(of: model.isTranslating) { was, now in
+            if was, !now, model.errorMessage == nil, !model.translatedText.isEmpty { finishedCount += 1 }
+        }
+        #if os(iOS)
+        .sensoryFeedback(.success, trigger: copied) { _, now in now }
+        .sensoryFeedback(.impact(weight: .light), trigger: finishedCount)
+        #endif
         #if os(macOS)
+        .navigationTitle("Yaku")
+        .toolbar { macToolbar }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, FileTranslation.isSupported(url) else { return false }
             model.translateFile(url)
@@ -80,42 +91,52 @@ struct TranslatorView: View {
 
     // MARK: - ヘッダー
 
+    #if os(iOS)
     private var header: some View {
         HStack(spacing: 10) {
             Text("Yaku")
                 .font(.title3.bold())
             engineBadge
             Spacer()
-            #if os(macOS)
-            Button {
-                if let url = FileTranslation.chooseFile() { model.translateFile(url) }
-            } label: {
-                Label("ファイルを翻訳", systemImage: "doc.text")
-            }
-            .buttonStyle(.borderless)
-            .help("PDF・Word・PowerPoint のファイルを訳して「名前_ja」のように保存する (⌘O)。ウインドウにドロップしても訳せます")
-            SettingsLink {
-                Image(systemName: "gearshape")
-            }
-            .buttonStyle(.borderless)
-            .help("設定")
-            #else
             Button {
                 showSettings = true
             } label: {
                 Image(systemName: "gearshape")
             }
             .accessibilityLabel("設定")
-            #endif
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
+    #endif
+
+    #if os(macOS)
+    /// Mac ではヘッダーの代わりにウインドウのツールバーに置く (macOS 26 ではガラスで浮く)
+    @ToolbarContentBuilder
+    private var macToolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            engineBadge
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                if let url = FileTranslation.chooseFile() { model.translateFile(url) }
+            } label: {
+                Label("ファイルを翻訳", systemImage: "doc.text")
+            }
+            .labelStyle(.titleAndIcon)
+            .help("PDF・Word・PowerPoint のファイルを訳して「名前_ja」のように保存する (⌘O)。ウインドウにドロップしても訳せます")
+            SettingsLink {
+                Label("設定", systemImage: "gearshape")
+            }
+            .help("設定")
+        }
+    }
+    #endif
 
     /// 今の翻訳方法。押すと切り替えられる
     private var engineBadge: some View {
         @Bindable var model = model
-        return Menu {
+        let menu = Menu {
             Picker("翻訳方法", selection: $model.textEngine) {
                 ForEach(EngineKind.allCases) { kind in
                     Label(engineTitle(kind), systemImage: kind.systemImage).tag(kind)
@@ -126,10 +147,31 @@ struct TranslatorView: View {
             engineLabel
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("翻訳方法を切り替える")
+        return Group {
+            if #available(iOS 26, macOS 26, *) {
+                // API のときは色付きのガラス、端末内のモデルのときは透明なガラス
+                if let tint = engineTint {
+                    menu.buttonStyle(.glassProminent).tint(tint)
+                } else {
+                    menu.buttonStyle(.glass)
+                }
+            } else {
+                menu.buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// ガラスに付ける色。端末内のモデルが使える状態なら色を付けない
+    private var engineTint: Color? {
+        if model.textEngine == .api { return model.hasAPIKey ? .blue : .red }
+        return switch model.engineState {
+        case .loading: .orange
+        case .failed: .red
+        case .ready, .idle: nil
+        }
     }
 
     private func engineTitle(_ kind: EngineKind) -> String {
@@ -139,90 +181,63 @@ struct TranslatorView: View {
         }
     }
 
-    @ViewBuilder
-    private var engineLabel: some View {
+    private var engineInfo: (title: String, icon: String, color: Color) {
         let name = model.localModelName ?? ""
-        if model.textEngine == .api {
-            Label("PLaMo API", systemImage: "cloud")
-                .badgeStyle(model.hasAPIKey ? .blue : .red)
-        } else {
-            switch model.engineState {
-            case .loading:
-                Label("\(name) を読み込み中", systemImage: "hourglass")
-                    .badgeStyle(.orange)
-            case .ready:
-                Label(name, systemImage: "lock.shield")
-                    .badgeStyle(.green)
-            case .failed:
-                Label("読み込み失敗", systemImage: "exclamationmark.triangle")
-                    .badgeStyle(.red)
-            case .idle:
-                Label("端末内のモデル", systemImage: "lock.shield")
-                    .badgeStyle(.secondary)
-            }
+        if model.textEngine == .api { return ("PLaMo API", "cloud", model.hasAPIKey ? .blue : .red) }
+        return switch model.engineState {
+        case .loading: ("\(name) を読み込み中", "hourglass", .orange)
+        case .ready: (name, "lock.shield", .green)
+        case .failed: ("読み込み失敗", "exclamationmark.triangle", .red)
+        case .idle: ("端末内のモデル", "lock.shield", .secondary)
         }
     }
 
-    // MARK: - 原文
-
-    private var sourcePane: some View {
-        @Bindable var model = model
-        return VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                SourceTextView(sync: sync, onUserScroll: { setReading(.source) })
-                if model.sourceText.isEmpty {
-                    Text("翻訳するテキストを入力")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 17)
-                        .padding(.vertical, 16)
-                        .allowsHitTesting(false)
-                }
-            }
-            HStack(spacing: 14) {
-                Button {
-                    model.pasteSource()
-                } label: {
-                    Image(systemName: "doc.on.clipboard")
-                }
-                .help("ペースト")
-                .accessibilityLabel("ペースト")
-                if !model.sourceText.isEmpty {
-                    Button {
-                        model.clear()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .help("消去")
-                    .accessibilityLabel("消去")
-                }
-                Toggle(isOn: $model.keepFormatting) {
-                    Label(model.keepFormatting ? "書式を保持: オン" : "書式を保持: オフ",
-                          systemImage: model.keepFormatting ? "doc.richtext.fill" : "doc.plaintext")
-                        .font(.caption.weight(model.keepFormatting ? .semibold : .regular))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .foregroundStyle(model.keepFormatting ? Color.white : Color.secondary)
-                        .background(
-                            Capsule().fill(model.keepFormatting ? Color.accentColor : Color.secondary.opacity(0.15)))
-                        .contentShape(Capsule())
-                }
-                .toggleStyle(.button)
-                .buttonStyle(.plain)
-                .help("オンにすると、HTML やリッチテキストを太字・リンク・見出しなどの書式付きで貼り付けて翻訳します。オフならテキストだけを貼ります。")
-                .accessibilityHint("HTML を書式付きで貼り付けるかどうか")
-                Spacer()
-                Text("\(model.sourceText.count) 文字")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+    @ViewBuilder
+    private var engineLabel: some View {
+        let info = engineInfo
+        let loading = if model.textEngine == .local, case .loading = model.engineState { true } else { false }
+        let label = Label(info.title, systemImage: info.icon)
+            .symbolEffect(.pulse, options: .repeating, isActive: loading)
+        if #available(iOS 26, macOS 26, *) {
+            label
+                .font(.caption.weight(.medium))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(engineTint == nil ? info.color : .white)
+        } else {
+            label.badgeStyle(info.color)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - 言語の行 / 「原文」バー
+
+    @ViewBuilder
+    private func topBar(collapsed: Bool) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            // 言語の行と「原文」バーを同じガラスの形として扱い、入れ替わるときに形を変える
+            GlassEffectContainer {
+                Group {
+                    if collapsed {
+                        collapsedSourceBar
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .glassEffectID("topBar", in: glassSpace)
+                    } else {
+                        LanguageBar(glass: true)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .glassEffect(.regular, in: .capsule)
+                            .glassEffectID("topBar", in: glassSpace)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        } else if collapsed {
+            collapsedSourceBar
+        } else {
+            LanguageBar(glass: false)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        }
     }
 
     /// 原文側をたたんだときに出す 1 行。押すと元に戻す
@@ -259,57 +274,162 @@ struct TranslatorView: View {
         withAnimation(.snappy) { reading = new }
     }
 
+    // MARK: - 下のボタンの列
+
+    /// 26 以降は文章の上に浮かせたガラスのカプセル、それより前は文章の下の 1 行
+    private var floatingBars: Bool {
+        if #available(iOS 26, macOS 26, *) { true } else { false }
+    }
+
+    /// 浮かせたボタンの列の分、文章を下まで送れるようにする余白
+    private var barInset: CGFloat { floatingBars ? 64 : 0 }
+
+    /// 原文・訳文の欄に下のボタンの列を付ける
+    @ViewBuilder
+    private func pane<Content: View, Leading: View, Trailing: View>(
+        showLeading: Bool = true,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder leading: () -> Leading,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            ZStack(alignment: .bottom) {
+                content()
+                GlassEffectContainer(spacing: 12) {
+                    HStack(spacing: 8) {
+                        if showLeading {
+                            HStack(spacing: 16) { leading() }
+                                .barCapsule()
+                        }
+                        Spacer(minLength: 0)
+                        HStack(spacing: 14) { trailing() }
+                            .barCapsule()
+                    }
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+            }
+        } else {
+            VStack(spacing: 0) {
+                content()
+                HStack(spacing: 14) {
+                    leading()
+                    Spacer()
+                    trailing()
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+        }
+    }
+
+    // MARK: - 原文
+
+    private var sourcePane: some View {
+        @Bindable var model = model
+        return pane {
+            ZStack(alignment: .topLeading) {
+                SourceTextView(sync: sync, onUserScroll: { setReading(.source) }, bottomInset: barInset)
+                if model.sourceText.isEmpty {
+                    Text("翻訳するテキストを入力")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 17)
+                        .padding(.vertical, 16)
+                        .allowsHitTesting(false)
+                }
+            }
+        } leading: {
+            Button {
+                model.pasteSource()
+            } label: {
+                Image(systemName: "doc.on.clipboard")
+            }
+            .help("ペースト")
+            .accessibilityLabel("ペースト")
+            if !model.sourceText.isEmpty {
+                Button {
+                    model.clear()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .help("消去")
+                .accessibilityLabel("消去")
+            }
+            Toggle(isOn: $model.keepFormatting) {
+                Label(model.keepFormatting ? "書式を保持: オン" : "書式を保持: オフ",
+                      systemImage: model.keepFormatting ? "doc.richtext.fill" : "doc.plaintext")
+                    .contentTransition(.symbolEffect(.replace))
+                    .font(.caption.weight(model.keepFormatting ? .semibold : .regular))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(model.keepFormatting ? Color.white : Color.secondary)
+                    .background(
+                        Capsule().fill(model.keepFormatting ? Color.accentColor : Color.secondary.opacity(0.15)))
+                    .contentShape(Capsule())
+            }
+            .toggleStyle(.button)
+            .buttonStyle(.plain)
+            .help("オンにすると、HTML やリッチテキストを太字・リンク・見出しなどの書式付きで貼り付けて翻訳します。オフならテキストだけを貼ります。")
+            .accessibilityHint("HTML を書式付きで貼り付けるかどうか")
+        } trailing: {
+            Text("\(model.sourceText.count) 文字")
+                .font(.caption)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     // MARK: - 訳文
 
     private var targetPane: some View {
         VStack(spacing: 0) {
-            if #available(macOS 15, iOS 18, *), let document = model.document {
-                SyncedTranslationScroll(document: document, sync: sync, onUserScroll: translationScrollBegan)
-            } else {
-                ScrollView {
-                    Group {
-                        if let document = model.document {
-                            TranslationDocumentView(document: document)
-                        } else {
-                            Text(placeholder)
-                                .foregroundStyle(.tertiary)
+            pane(showLeading: showsRemainingNote) {
+                Group {
+                    if #available(macOS 15, iOS 18, *), let document = model.document {
+                        SyncedTranslationScroll(document: document, sync: sync, bottomInset: barInset,
+                                                onUserScroll: translationScrollBegan)
+                    } else {
+                        ScrollView {
+                            Group {
+                                if let document = model.document {
+                                    TranslationDocumentView(document: document)
+                                } else {
+                                    Text(placeholder)
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .font(.system(size: 20))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 17)
+                            .padding(.vertical, 16)
+                            .padding(.bottom, barInset)
                         }
-                    }
-                    .font(.system(size: 20))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 17)
-                    .padding(.vertical, 16)
-                }
-                .onUserScroll(translationScrollBegan)
-            }
-            if let error = model.errorMessage {
-                HStack(spacing: 8) {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                    if model.document?.errorMessage != nil {
-                        Button("再試行") { model.retranslate() }
-                            .buttonStyle(.borderless)
+                        .softBottomEdge()
+                        .onUserScroll(translationScrollBegan)
                     }
                 }
-                .font(.caption)
-                .padding(.horizontal, 16)
-            } else if model.failedPieces > 0 && !model.isTranslating {
-                Label("\(model.failedPieces) 箇所はうまく翻訳できなかったため原文のまま表示しています", systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 16)
-            }
-            HStack(spacing: 14) {
-                if model.isTranslating {
-                    ProgressView()
-                        .controlSize(.small)
-                }
+                .safeAreaInset(edge: .top, spacing: 0) { messages }
+            } leading: {
                 if let document = model.document {
                     RemainingChunksNote(document: document)
                 }
-                Spacer()
+            } trailing: {
+                if model.isTranslating {
+                    // 翻訳中はアイコンを脈打たせる
+                    Image(systemName: "translate")
+                        .symbolEffect(.pulse, options: .repeating)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityLabel("翻訳中")
+                        .transition(.opacity)
+                }
                 if model.textEngine == .api {
-                    APIUsageBadge(ledger: model.apiUsage)
+                    APIUsageBadge(ledger: model.apiUsage, compact: floatingBars)
                 }
                 Button {
                     model.copyTranslation()
@@ -320,18 +440,48 @@ struct TranslatorView: View {
                     }
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .disabled(model.translatedText.isEmpty)
                 .help("訳文をコピー")
                 .accessibilityLabel("訳文をコピー")
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .animation(.snappy, value: model.isTranslating)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(0.08))
+    }
+
+    /// API で表示していない部分を残しているときの案内を出すか (RemainingChunksNote と同じ条件)
+    private var showsRemainingNote: Bool {
+        guard let document = model.document else { return false }
+        return document.lazy && !document.isComplete && !document.isTranslating && document.errorMessage == nil
+    }
+
+    /// エラーや、原文のまま残した箇所の案内
+    @ViewBuilder
+    private var messages: some View {
+        if let error = model.errorMessage {
+            HStack(spacing: 8) {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                if model.document?.errorMessage != nil {
+                    Button("再試行") { model.retranslate() }
+                        .buttonStyle(.borderless)
+                }
+            }
+            .font(.caption)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if model.failedPieces > 0 && !model.isTranslating {
+            Label("\(model.failedPieces) 箇所はうまく翻訳できなかったため原文のまま表示しています", systemImage: "exclamationmark.circle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var placeholder: String {
@@ -347,6 +497,8 @@ struct TranslatorView: View {
 /// 翻訳元・翻訳先の言語選択と入れ替えボタン
 struct LanguageBar: View {
     @Environment(AppModel.self) private var model
+    /// ガラスのカプセルの中に置くとき。ボタンの枠を付けない
+    var glass = false
 
     var body: some View {
         @Bindable var model = model
@@ -366,7 +518,7 @@ struct LanguageBar: View {
                     .frame(maxWidth: .infinity)
             }
             .menuStyle(.button)
-            .buttonStyle(.bordered)
+            .menuButtonStyle(glass: glass)
             .frame(maxWidth: .infinity)
 
             Button {
@@ -391,7 +543,7 @@ struct LanguageBar: View {
                     .frame(maxWidth: .infinity)
             }
             .menuStyle(.button)
-            .buttonStyle(.bordered)
+            .menuButtonStyle(glass: glass)
             .frame(maxWidth: .infinity)
 
             if model.effectiveTarget == "ja" || model.effectiveTarget == "ja-easy" {
@@ -426,6 +578,25 @@ struct LanguageBar: View {
 }
 
 private extension View {
+    @ViewBuilder
+    func menuButtonStyle(glass: Bool) -> some View {
+        if glass {
+            self.buttonStyle(.borderless)
+        } else {
+            self.buttonStyle(.bordered)
+        }
+    }
+
+    /// 文章の上に浮かせるボタンの列のガラスのカプセル
+    @available(iOS 26, macOS 26, *)
+    func barCapsule() -> some View {
+        self
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
     func badgeStyle(_ color: Color) -> some View {
         self
             .font(.caption)
@@ -438,6 +609,16 @@ private extension View {
 }
 
 extension View {
+    /// 26 以降は、スクロールする文章の下の端をやわらかくぼかす (上に浮かせたボタンの列を読みやすくする)
+    @ViewBuilder
+    func softBottomEdge() -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            self
+        }
+    }
+
     /// 指でスクロールし始めたときに、内容と表示領域の高さを渡して呼ぶ (iOS 18 / macOS 15 以降)
     @ViewBuilder
     func onUserScroll(_ action: @escaping (_ contentHeight: CGFloat, _ viewportHeight: CGFloat) -> Void) -> some View {

@@ -13,10 +13,12 @@ struct SourceTextView: View {
     var sync: ScrollSync?
     /// 指でスクロールし始めたとき (iPhone / iPad だけ。内容が表示領域に収まっているときは呼ばない)
     var onUserScroll: (() -> Void)?
+    /// 下に浮かせたボタンの列の分だけ、文章を下まで送れるようにする余白
+    var bottomInset: CGFloat = 0
 
     var body: some View {
         Representable(model: model, revision: model.sourceRevision, keepFormatting: model.keepFormatting, sync: sync,
-                      onUserScroll: onUserScroll)
+                      onUserScroll: onUserScroll, bottomInset: bottomInset)
     }
 }
 
@@ -115,6 +117,7 @@ private struct Representable: UIViewRepresentable {
     let keepFormatting: Bool
     let sync: ScrollSync?
     var onUserScroll: (() -> Void)?
+    var bottomInset: CGFloat = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -143,11 +146,23 @@ private struct Representable: UIViewRepresentable {
         context.coordinator.view = view
         context.coordinator.attach(sync)
         context.coordinator.onUserScroll = onUserScroll
+        if #available(iOS 26, *) {
+            // 浮かせたボタンの列の下で、文章の端をやわらかくぼかす
+            view.bottomEdgeEffect.style = .soft
+        }
+        applyBottomInset(view)
         return view
+    }
+
+    private func applyBottomInset(_ view: UITextView) {
+        guard view.contentInset.bottom != bottomInset else { return }
+        view.contentInset.bottom = bottomInset
+        view.verticalScrollIndicatorInsets.bottom = bottomInset
     }
 
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.onUserScroll = onUserScroll
+        applyBottomInset(view)
         view.keepFormatting = keepFormatting
         if context.coordinator.revision != revision {
             context.coordinator.revision = revision
@@ -256,6 +271,7 @@ private struct Representable: NSViewRepresentable {
     let keepFormatting: Bool
     let sync: ScrollSync?
     var onUserScroll: (() -> Void)?
+    var bottomInset: CGFloat = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -292,10 +308,18 @@ private struct Representable: NSViewRepresentable {
             context.coordinator, selector: #selector(Coordinator.boundsChanged(_:)),
             name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         context.coordinator.attach(sync)
+        scroll.automaticallyAdjustsContentInsets = false
+        applyBottomInset(scroll)
         return scroll
     }
 
+    private func applyBottomInset(_ scroll: NSScrollView) {
+        guard scroll.contentInsets.bottom != bottomInset else { return }
+        scroll.contentInsets.bottom = bottomInset
+    }
+
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        applyBottomInset(scroll)
         guard let view = scroll.documentView as? PastingTextView else { return }
         view.keepFormatting = keepFormatting
         if context.coordinator.revision != revision {

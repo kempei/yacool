@@ -15,6 +15,8 @@ enum QuickTranslateError: Error, LocalizedError {
 @MainActor
 @Observable
 final class AppModel {
+    /// ショートカットや URL から翻訳画面に文章を入れるため (アプリに 1 つだけ)
+    @MainActor static weak var shared: AppModel?
     let store = ModelStore()
 
     // 入力と出力
@@ -109,6 +111,9 @@ final class AppModel {
             defaultEngines[purpose] = defaults.string(forKey: purpose.defaultsKey).flatMap(EngineKind.init(rawValue:)) ?? .local
         }
         textEngine = defaultEngines[.text] ?? .local
+        #if os(iOS)
+        APIKeyStore.migrateToSharedGroup()
+        #endif
         hasAPIKey = APIKeyStore.load() != nil
     }
 
@@ -394,6 +399,28 @@ final class AppModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(translatedText, forType: .string)
         #endif
+    }
+
+    /// ショートカットなど、アプリの外から受け取った文章を訳す
+    func translateExternal(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        setSource(nil, text: text)
+    }
+
+    /// yaku:// の URL を開いたとき。translate-clipboard: クリップボードを訳す、translate?text=…: その文章を訳す
+    func handle(_ url: URL) {
+        guard url.scheme == "yaku" else { return }
+        switch url.host() {
+        case "translate-clipboard":
+            pasteSource()
+        case "translate":
+            let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "text" }?.value
+            if let text { translateExternal(text) }
+        default:
+            break
+        }
     }
 
     /// ペーストボタン: 入力欄の内容をクリップボードの内容で置き換える

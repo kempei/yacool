@@ -281,6 +281,8 @@ final class ScrollSync {
 struct SyncedTranslationScroll: View {
     let document: TranslationDocument
     let sync: ScrollSync
+    /// 下に浮かせたボタンの列の分、文章を下まで送れるようにする余白
+    var bottomInset: CGFloat = 0
     /// 指でスクロールし始めたとき (内容の高さ, 表示領域の高さ)
     var onUserScroll: (CGFloat, CGFloat) -> Void = { _, _ in }
     @State private var position = ScrollPosition(edge: .top)
@@ -301,6 +303,8 @@ struct SyncedTranslationScroll: View {
             .padding(.vertical, ScrollSync.topPadding)
             .coordinateSpace(name: Self.space)
         }
+        .contentMargins(.bottom, bottomInset, for: .scrollContent)
+        .softBottomEdge()
         .scrollPosition($position)
         .onUserScroll(onUserScroll)
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in

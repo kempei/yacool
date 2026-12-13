@@ -10,6 +10,7 @@ struct YakuApp: App {
 
     init() {
         let model = AppModel()
+        AppModel.shared = model
         _model = State(initialValue: model)
         #if os(macOS)
         _quick = State(initialValue: QuickTranslator(model: model))
@@ -68,6 +69,7 @@ struct RootView: View {
             }
         }
         .onAppear { model.loadSelectedModel() }
+        .onOpenURL { model.handle($0) }
         .onChange(of: model.store.selectedModelID) { model.loadSelectedModel() }
         .onChange(of: model.needsSetup) { model.loadSelectedModel() }
     }
