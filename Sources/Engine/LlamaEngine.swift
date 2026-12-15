@@ -34,6 +34,18 @@ actor LlamaEngine {
 
     private static let backendOnce: Void = { llama_backend_init() }()
 
+    /// モデルを持ったまま終了すると、ggml の Metal の後片付け (C++ の静的なデストラクタ) が abort して
+    /// 「予期しない理由で終了しました」と出る。メモリは OS が回収するので、その手前でプロセスを終える。
+    /// 後から登録したものほど先に呼ばれるため、ggml が Metal を初期化した後 (読み込みの後) に登録する
+    private static let exitOnce: Void = {
+        #if os(macOS)
+        atexit {
+            fflush(nil)
+            _exit(0)
+        }
+        #endif
+    }()
+
     init(modelPath: String, contextTokens: Int) throws {
         _ = Self.backendOnce
         self.modelPath = modelPath
@@ -62,6 +74,7 @@ actor LlamaEngine {
         self.model = model
         self.context = context
         self.vocab = llama_model_get_vocab(model)
+        _ = Self.exitOnce
     }
 
     deinit {

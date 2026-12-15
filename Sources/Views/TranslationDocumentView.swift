@@ -6,6 +6,10 @@ import SwiftUI
 struct TranslationDocumentView: View {
     let document: TranslationDocument
     var fontSize: CGFloat = 20
+    /// 訳文をぼけた状態から順に出すか (クイック翻訳)
+    var reveals = false
+    /// 出し始めるのを待つか (パネルが現れるまで)
+    var revealHeld = false
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
@@ -22,14 +26,23 @@ struct TranslationDocumentView: View {
     private func chunkView(_ index: Int) -> some View {
         let translated = document.hasOutput(index)
         Group {
-            if let rich = document.displayRich(index) {
+            if reveals, translated {
+                let rich = document.displayRich(index)
+                let plain = document.displayText(index)
+                RevealingText(
+                    text: rich.map { Text($0) } ?? Text(plain).font(.system(size: fontSize)),
+                    count: rich?.characters.count ?? plain.count,
+                    finished: document.results[index].status == .done,
+                    held: revealHeld)
+            } else if let rich = document.displayRich(index) {
                 Text(rich)
+                    .textSelection(.enabled)
             } else {
                 Text(document.displayText(index))
                     .font(.system(size: fontSize))
+                    .textSelection(.enabled)
             }
         }
-        .textSelection(.enabled)
         .foregroundStyle(translated ? .primary : .tertiary)
         .accessibilityHint(translated ? "" : "まだ翻訳していない原文")
     }

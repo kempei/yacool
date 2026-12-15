@@ -120,6 +120,47 @@ enum ScreenTextReader {
         return cleaned.isEmpty ? nil : cleaned
     }
 
+    // MARK: - 位置 (演出用)
+
+    /// 前面のウインドウの位置 (主画面の左上が原点)
+    static func windowFrame(pid: pid_t) -> CGRect? {
+        guard isTrusted else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        return window(of: app).flatMap(frame)
+    }
+
+    /// 選択している文字列の位置 (主画面の左上が原点)。取れないアプリでは nil
+    static func selectionFrame(pid: pid_t) -> CGRect? {
+        guard isTrusted else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        guard let window = window(of: app), let windowFrame = frame(window) else { return nil }
+
+        var bounds: CGRect?
+        if let web = webAreas(in: window).first(where: { selectedWebText($0) != nil }),
+           let range = value(web, "AXSelectedTextMarkerRange") {
+            bounds = rect(web, "AXBoundsForTextMarkerRange", range)
+        } else if let focused = element(app, kAXFocusedUIElementAttribute),
+                  !singleLineRoles.contains(string(focused, kAXRoleAttribute) ?? ""),
+                  string(focused, kAXSelectedTextAttribute)?.isEmpty == false,
+                  let range = value(focused, kAXSelectedTextRangeAttribute) {
+            bounds = rect(focused, kAXBoundsForRangeParameterizedAttribute, range)
+        }
+        // スクロールして隠れている部分は除く
+        guard let visible = bounds?.intersection(windowFrame), visible.width >= 4, visible.height >= 4 else { return nil }
+        return visible
+    }
+
+    private static func rect(_ element: AXUIElement, _ attribute: String, _ parameter: CFTypeRef) -> CGRect? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, attribute as CFString, parameter, &result) == .success,
+              let result, CFGetTypeID(result) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(result as! AXValue, .cgRect, &rect) else { return nil }
+        return rect
+    }
+
     // MARK: - 要素をたどる
 
     private static func window(of app: AXUIElement) -> AXUIElement? {
