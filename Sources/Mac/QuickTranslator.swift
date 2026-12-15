@@ -37,8 +37,6 @@ final class QuickTranslator {
     private var hotKey: HotKey?
     private var panel: QuickTranslatePanel?
     @ObservationIgnored private let effects = QuickTranslateEffects()
-    /// パネルが生まれた場所 (閉じるときに戻る)
-    @ObservationIgnored private var origin: CGRect?
     /// 位置を調べている途中で、閉じたり押し直したりしたときに見分ける番号
     @ObservationIgnored private var presentation = 0
     /// パネルを出している (消える途中は含まない)
@@ -48,6 +46,8 @@ final class QuickTranslator {
     /// 読み取っているアプリ (見出しに出す)
     private(set) var appName: String?
     private(set) var appIcon: NSImage?
+    /// ガラスと光に差す色
+    private(set) var tint = QuickPanelTint.plain
     /// パネルを出す場所と大きさ
     private(set) var layout: QuickPanelLayout?
     /// 訳文の部分の高さ (中身に合わせて変わる)
@@ -57,6 +57,10 @@ final class QuickTranslator {
     /// マウスを上の端・下の端に寄せているときだけ出す、見出しと操作の行
     private(set) var showsHeader = false
     private(set) var showsFooter = false
+    /// ガラスの台がせり上がっている (出ている間は true)
+    private(set) var isRaised = false
+    /// 閉じるボタンに吸い込まれている途中
+    private(set) var isShrinking = false
     /// マウスがパネルの上にある (端にあるものの手がかりを出す)
     private(set) var pointerInside = false
     @ObservationIgnored private var hideHeader: Task<Void, Never>?
@@ -64,9 +68,15 @@ final class QuickTranslator {
     @ObservationIgnored private var mouseMonitors: [Any] = []
     /// 操作の行のメニューを開いている間は、マウスが離れても行をしまわない
     @ObservationIgnored private var menuOpen = false
-    /// 手で動かしたら、閉じるまでその場所に置く
-    @ObservationIgnored private var userMoved = false
-    @ObservationIgnored private var isPlacing = false
+    /// パネルのウインドウを置いた場所。手で動かすとウインドウだけがここからずれる
+    private(set) var canvas: CGRect = .zero
+    /// 手で動かすか大きさを変えたら、閉じるまでその場所に置く
+    @ObservationIgnored private var userPlaced = false
+    /// 手で大きさを変えたら、閉じるまで中身に合わせて伸び縮みさせない
+    @ObservationIgnored private var userSized = false
+    /// つかんだときの、ウインドウの場所と訳文の部分の場所
+    @ObservationIgnored private var dragStart: (window: CGPoint, text: CGRect)?
+    @ObservationIgnored private var resizing = false
     private var task: Task<Void, Never>?
     private var generation = 0
     /// Yaku 以外で最後に前面にいたアプリ (パネルを操作中にもう一度押したときに読み直す相手)
@@ -159,6 +169,7 @@ final class QuickTranslator {
 
         phase = .reading
         appIcon = app.icon
+        tint = QuickPanelTint(icon: app.icon)
         appName = app.localizedName
         screenText = nil
         sourceText = ""
@@ -232,16 +243,39 @@ final class QuickTranslator {
         }
     }
 
-    func closePanel() {
+    /// - intoButton: 閉じるボタンに吸い込まれるように消す (ボタンで閉じたとき)
+    func closePanel(intoButton: Bool = false) {
         task?.cancel()
-        document?.cancel()
         generation += 1
         presentation += 1
         effects.finishScan()
-        if let panel, isPresented { effects.dismiss(panel, card: cardFrame, to: origin) }
-        isPresented = false
-        userMoved = false
         stopTrackingMouse()
+        guard isPresented else {
+            document?.cancel()
+            return
+        }
+        isPresented = false
+        userPlaced = false
+        userSized = false
+        dragStart = nil
+        resizing = false
+        let shrinks = intoButton && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let duration = shrinks ? 0.26 : 0.18
+        withAnimation(.easeIn(duration: duration)) {
+            if shrinks { isShrinking = true } else { isRaised = false }
+        }
+        let current = presentation
+        Task {
+            try? await Task.sleep(for: .seconds(duration + 0.01))
+            // 消える途中でまた出したら、片付けは新しいほうに任せる
+            guard presentation == current else { return }
+            panel?.orderOut(nil)
+            // 消えていく間に訳文が原文に戻って見えないように、翻訳は消えてから止める
+            document?.cancel()
+            isRaised = false
+            isShrinking = false
+            hideRows()
+        }
     }
 
     // MARK: - パネル
@@ -251,7 +285,7 @@ final class QuickTranslator {
         presentation += 1
         let current = presentation
         // 出したまま押し直したときは、新しい場所へ移ってから次の訳文を見せる
-        if isPresented, !userMoved { panelShown = false }
+        if isPresented, !userPlaced { panelShown = false }
         guard let app, ScreenTextReader.isTrusted else {
             show(from: nil)
             return
@@ -267,7 +301,7 @@ final class QuickTranslator {
             let target = selection.map { $0.insetBy(dx: -6, dy: -4) } ?? frame
             let rect = target.map { QuickTranslateEffects.flip($0, primaryHeight: height) }
             if let rect {
-                self.effects.startScan(rect)
+                self.effects.startScan(rect, tint: self.tint)
                 // もう読み終えていても、1 回はなぞる
                 if self.phase != .reading { self.effects.finishScan() }
             }
@@ -298,13 +332,10 @@ final class QuickTranslator {
 
     private func show(from rect: CGRect?, isSelection: Bool = false) {
         let panel = makePanel()
-        origin = rect
-        if isPresented, userMoved {
+        if isPresented, userPlaced {
             panel.orderFrontRegardless()
             return
         }
-        // 出したまま押し直したら、いまの場所から新しい場所へ飛ばす
-        let previous = isPresented ? cardFrame : nil
         let center = rect.map { CGPoint(x: $0.midX, y: $0.midY) }
         let screen = center.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
         // まだ読み終えていなければ、長いページとみなして広めにする
@@ -312,22 +343,36 @@ final class QuickTranslator {
         let layout = QuickPanelLayout.place(
             target: rect, isSelection: isSelection, size: size, visible: screen?.visibleFrame ?? .zero)
 
+        // 出したまま押し直したら、いまの場所で沈めてから新しい場所に出す
+        let wasPresented = isPresented
         isPresented = true
-        userMoved = false
         panelShown = false
         stopTrackingMouse()
-        self.layout = layout
-        cardHeight = layout.frame(height: min(size.height, QuickPanelLayout.initialHeight)).height
-        isPlacing = true
-        panel.setFrame(layout.windowFrame, display: true)
-        isPlacing = false
         let current = presentation
-        effects.present(panel, card: cardFrame, from: rect, moving: previous) { [weak self] in
+        Task {
+            if wasPresented {
+                withAnimation(.easeIn(duration: 0.12)) { isRaised = false }
+                try? await Task.sleep(for: .seconds(0.13))
+                guard presentation == current else { return }
+            }
+            hideRows()
+            isShrinking = false
+            isRaised = false
+            self.layout = layout
+            cardHeight = layout.frame(height: min(size.height, QuickPanelLayout.initialHeight)).height
+            canvas = layout.windowFrame.integral
+            panel.setFrame(canvas, display: true)
+            panel.orderFrontRegardless()
+            // 沈んだ状態を 1 度描いてから、せり上げる
+            try? await Task.sleep(for: .milliseconds(20))
+            guard presentation == current else { return }
+            withAnimation(.spring(duration: 0.45, bounce: 0.24)) { isRaised = true }
+            try? await Task.sleep(for: .seconds(0.16))
             // 出てくる途中で閉じたり、別の場所へ移ったりしていなければ
-            guard let self, self.isPresented, self.presentation == current else { return }
-            self.panelShown = true
-            self.fitCard()
-            self.trackMouse()
+            guard presentation == current else { return }
+            panelShown = true
+            fitCard()
+            trackMouse()
         }
     }
 
@@ -338,7 +383,7 @@ final class QuickTranslator {
     }
 
     func fitCard() {
-        guard let layout, panelShown else { return }
+        guard let layout, panelShown, !userSized else { return }
         var height = layout.frame(height: contentHeight).height
         if phase == .reading || document?.isTranslating == true { height = max(height, cardHeight) }
         guard abs(height - cardHeight) > 0.5 else { return }
@@ -347,20 +392,69 @@ final class QuickTranslator {
 
     // MARK: - マウス
 
-    /// ガラスの見えている場所 (画面の座標。広がった行を含む)
-    private var cardFrame: CGRect {
-        var frame = textFrame
-        if showsHeader { frame.size.height += QuickPanelLayout.headerHeight }
-        if showsFooter {
-            frame.origin.y -= QuickPanelLayout.footerHeight
-            frame.size.height += QuickPanelLayout.footerHeight
-        }
-        return frame
-    }
-
+    /// 訳文の部分の、いまの場所 (画面の座標)
     private var textFrame: CGRect {
         guard let panel, let layout else { return .zero }
-        return layout.textFrame(height: cardHeight, in: panel.frame)
+        return layout.frame(height: cardHeight)
+            .offsetBy(dx: panel.frame.minX - canvas.minX, dy: panel.frame.minY - canvas.minY)
+    }
+
+    // MARK: - つかんで動かす・大きさを変える
+
+    private func beginDrag() {
+        guard let panel else { return }
+        dragStart = (panel.frame.origin, textFrame)
+        userPlaced = true
+        // つかんでいる間は、広がった行をしまわない
+        hideHeader?.cancel()
+        hideFooter?.cancel()
+        hideHeader = nil
+        hideFooter = nil
+    }
+
+    func beginMove() { beginDrag() }
+
+    func move(by delta: CGSize) {
+        guard let panel, let dragStart else { return }
+        panel.setFrameOrigin(CGPoint(x: dragStart.window.x + delta.width, y: dragStart.window.y + delta.height))
+    }
+
+    /// 伸び縮みの間はウインドウを画面いっぱいに広げておき、中のガラスだけを変える
+    /// (ウインドウの大きさを変え続けると、動かないはずの辺が震えるため)
+    func beginResize() {
+        beginDrag()
+        guard let panel, let dragStart, let layout else { return }
+        userSized = true
+        resizing = true
+        cardHeight = dragStart.text.height
+        let screen = panel.screen?.frame ?? panel.frame
+        place(QuickPanelLayout(text: dragStart.text, growsUp: layout.growsUp),
+              in: panel.frame.union(screen.insetBy(dx: -QuickPanelLayout.margin, dy: -QuickPanelLayout.margin)))
+    }
+
+    func resize(_ corner: QuickPanelLayout.Corner, by delta: CGSize) {
+        guard let panel, let dragStart, let layout, resizing else { return }
+        var limits = (panel.screen?.visibleFrame ?? canvas).insetBy(dx: 8, dy: 8)
+        limits.origin.y += QuickPanelLayout.footerHeight
+        limits.size.height -= QuickPanelLayout.footerHeight + QuickPanelLayout.headerHeight
+        let text = QuickPanelLayout.resize(dragStart.text, corner: corner, by: delta, limits: limits)
+        self.layout = QuickPanelLayout(text: text, growsUp: layout.growsUp)
+        cardHeight = text.height
+    }
+
+    func endDrag() {
+        guard dragStart != nil else { return }
+        dragStart = nil
+        if resizing, let layout { place(layout, in: layout.windowFrame) }
+        resizing = false
+        mouseMoved()
+    }
+
+    private func place(_ layout: QuickPanelLayout, in frame: CGRect) {
+        self.layout = layout
+        // ウインドウの座標は整数に丸められるので、先にそろえておく (ずれると文字が揺れる)
+        canvas = frame.integral
+        panel?.setFrame(canvas, display: true)
     }
 
     /// パネルの外 (透明な余白) ではクリックを後ろのアプリに通し、端に寄ったら行を広げる
@@ -389,14 +483,17 @@ final class QuickTranslator {
         hideFooter?.cancel()
         hideHeader = nil
         hideFooter = nil
-        showsHeader = false
-        showsFooter = false
-        pointerInside = false
         panel?.ignoresMouseEvents = true
     }
 
+    private func hideRows() {
+        showsHeader = false
+        showsFooter = false
+        pointerInside = false
+    }
+
     private func mouseMoved() {
-        guard let panel, isPresented, panelShown, NSEvent.pressedMouseButtons == 0 else { return }
+        guard let panel, isPresented, panelShown, dragStart == nil, NSEvent.pressedMouseButtons == 0 else { return }
         let edge = QuickPanelLayout.edge(at: NSEvent.mouseLocation, text: textFrame, header: showsHeader, footer: showsFooter)
         panel.ignoresMouseEvents = edge == nil
         if pointerInside != (edge != nil) {
@@ -443,15 +540,11 @@ final class QuickTranslator {
         panel.backgroundColor = .clear
         // 影はガラスの形に合わせて自分で描く
         panel.hasShadow = false
-        panel.isMovableByWindowBackground = true
         panel.animationBehavior = .none
         panel.onCancel = { [weak self] in self?.closePanel() }
         let hosting = NSHostingView(rootView: QuickTranslateView().environment(self))
         hosting.sizingOptions = []
         panel.contentView = hosting
-        observe(NSWindow.didMoveNotification, object: panel) { quick in
-            if quick.panelShown, !quick.isPlacing { quick.userMoved = true }
-        }
         observe(NSMenu.didBeginTrackingNotification) { $0.menuOpen = $0.showsFooter }
         observe(NSMenu.didEndTrackingNotification) { quick in
             quick.menuOpen = false
@@ -461,8 +554,8 @@ final class QuickTranslator {
         return panel
     }
 
-    private func observe(_ name: Notification.Name, object: AnyObject? = nil, _ action: @escaping @MainActor (QuickTranslator) -> Void) {
-        NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor (QuickTranslator) -> Void) {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if let self { action(self) } }
         }
     }

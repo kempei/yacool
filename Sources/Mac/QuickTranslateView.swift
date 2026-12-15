@@ -5,6 +5,7 @@ import SwiftUI
 /// 上の端にマウスを寄せると見出しが、下の端に寄せると操作の行が、ガラスを広げて現れる
 struct QuickTranslateView: View {
     @Environment(QuickTranslator.self) private var quick
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showOriginal = false
     @State private var copied = false
 
@@ -23,48 +24,87 @@ struct QuickTranslateView: View {
             text
             if quick.showsFooter { footer.transition(.opacity) }
         }
-        .background { QuickPanelBackdrop(active: active) }
+        .background { QuickPanelGlass(active: active, tint: quick.tint) }
         .clipShape(shape)
-        .background { shadow }
+        .background { QuickPanelShadow(raised: quick.isRaised).padding(-QuickPanelLayout.margin) }
+        .overlay {
+            if quick.showsHeader { grips(.topLeft, .topRight, alignment: .top) }
+            if quick.showsFooter { grips(.bottomLeft, .bottomRight, alignment: .bottom) }
+        }
         .frame(width: quick.layout?.width)
-        // 行が広がっても訳文の位置が動かないように、広がる分の場所を空けておく
-        .padding(.top, growsUp || quick.showsHeader ? 0 : QuickPanelLayout.headerHeight)
-        .padding(.bottom, !growsUp || quick.showsFooter ? 0 : QuickPanelLayout.footerHeight)
-        .padding(QuickPanelLayout.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: growsUp ? .bottom : .top)
+        .scaleEffect(quick.isShrinking ? 0.03 : 1, anchor: closeButtonAnchor)
+        .animation(quick.isShrinking ? .linear(duration: 0.09).delay(0.17) : nil) {
+            // ボタンに届く直前まで見せる
+            $0.opacity(quick.isShrinking ? 0 : 1)
+        }
+        // 面の下からせり上がり、閉じるときは沈む
+        .scaleEffect(quick.isRaised || reduceMotion ? 1 : 0.94)
+        .offset(y: quick.isRaised || reduceMotion ? 0 : 10)
+        .opacity(quick.isRaised ? 1 : 0)
+        // 行が広がっても訳文の位置が動かないように、ウインドウの中の決まった場所に置く
+        .padding(growsUp ? .bottom : .top, growsUp ? insets.bottom : insets.top)
+        .padding(.leading, insets.left)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: growsUp ? .bottomLeading : .topLeading)
         .ignoresSafeArea()
         .onChange(of: quick.sourceText) { showOriginal = false }
         .onChange(of: active) { quick.fitCard() }
+    }
+
+    /// ウインドウの端からガラスまでの余白
+    private var insets: (left: CGFloat, top: CGFloat, bottom: CGFloat) {
+        guard let layout = quick.layout else { return (0, 0, 0) }
+        let text = layout.frame(height: quick.cardHeight)
+        return (text.minX - quick.canvas.minX,
+                quick.canvas.maxY - text.maxY - (quick.showsHeader ? QuickPanelLayout.headerHeight : 0),
+                text.minY - quick.canvas.minY - (quick.showsFooter ? QuickPanelLayout.footerHeight : 0))
+    }
+
+    /// 閉じるボタンの中心 (ガラス全体に対する割合)。見出しの行の右下に、28 の丸を右端から 12 空けて置いている
+    private var closeButtonAnchor: UnitPoint {
+        let width = quick.layout?.width ?? 1
+        let height = QuickPanelLayout.headerHeight + quick.cardHeight
+            + (quick.showsFooter ? QuickPanelLayout.footerHeight : 0)
+        return UnitPoint(x: (width - 26) / width, y: (QuickPanelLayout.headerHeight - 14) / height)
+    }
+
+    /// つかんでパネルを動かせる場所 (文字やボタンの後ろに敷く)
+    private var mover: some View {
+        QuickPanelDragArea(onBegin: { quick.beginMove() }, onDrag: { quick.move(by: $0) }, onEnd: { quick.endDrag() })
+    }
+
+    private func grips(_ left: QuickPanelLayout.Corner, _ right: QuickPanelLayout.Corner, alignment: Alignment) -> some View {
+        HStack {
+            grip(left)
+            Spacer(minLength: 0)
+            grip(right)
+        }
+        .frame(maxHeight: .infinity, alignment: alignment)
+        .transition(.opacity)
+    }
+
+    private func grip(_ corner: QuickPanelLayout.Corner) -> some View {
+        QuickPanelGrip(corner: corner, onBegin: { quick.beginResize() },
+                       onDrag: { quick.resize(corner, by: $0) }, onEnd: { quick.endDrag() })
     }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: QuickPanelGlass.radius, style: .continuous)
     }
 
-    /// ガラスの下は暗くせず、外側だけに落とす影
-    private var shadow: some View {
-        shape.fill(.black.opacity(0.32))
-            .blur(radius: 14)
-            .offset(y: 7)
-            .mask {
-                Rectangle().padding(-QuickPanelLayout.margin)
-                    .overlay { shape.blendMode(.destinationOut) }
-                    .compositingGroup()
-            }
-            .allowsHitTesting(false)
-    }
-
     private var text: some View {
         ScrollView {
             content
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(.horizontal, 30)
+                .padding(.vertical, 26)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     quick.fitCard(contentHeight: height)
                 }
+                .frame(minHeight: quick.cardHeight, alignment: .top)
+                .background { mover }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(quick.pointerInside ? .automatic : .hidden)
         .frame(height: quick.cardHeight)
         .mask {
             VStack(spacing: 0) {
@@ -77,13 +117,13 @@ struct QuickTranslateView: View {
         .overlay(alignment: .bottom) { handle(hidden: quick.showsFooter) }
     }
 
-    /// 端に何かあることを知らせる短い光。マウスがパネルに乗っている間だけ出す
+    /// 端に何かあることを知らせる短い線。マウスがパネルに乗っている間だけ出す
     private func handle(hidden: Bool) -> some View {
         Capsule()
-            .fill(QuickPanelPalette.line)
+            .fill(.primary)
             .frame(width: 34, height: 3)
             .padding(7)
-            .opacity(quick.pointerInside && !hidden ? 0.75 : 0)
+            .opacity(quick.pointerInside && !hidden ? 0.25 : 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -96,10 +136,11 @@ struct QuickTranslateView: View {
                 if let icon = quick.appIcon {
                     Image(nsImage: icon).resizable()
                 } else {
-                    Image(systemName: "character.bubble").resizable().scaledToFit().foregroundStyle(QuickPanelPalette.line)
+                    Image(systemName: "character.bubble").resizable().scaledToFit().foregroundStyle(.secondary)
                 }
             }
             .frame(width: 28, height: 28)
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(quick.appName ?? "クイック翻訳")
@@ -110,11 +151,12 @@ struct QuickTranslateView: View {
                     .truncationMode(.middle)
             }
             .lineLimit(1)
+            .allowsHitTesting(false)
             Spacer(minLength: 8)
             if let languages = quick.languages, quick.screenText != nil {
-                languageBadge(languages)
+                languageBadge(languages).allowsHitTesting(false)
             }
-            Button { quick.closePanel() } label: { Image(systemName: "xmark") }
+            Button { quick.closePanel(intoButton: true) } label: { Image(systemName: "xmark") }
                 .buttonStyle(QuickPanelButtonStyle())
                 .help("閉じる")
                 .accessibilityLabel("閉じる")
@@ -122,6 +164,7 @@ struct QuickTranslateView: View {
         .padding(.leading, 20)
         .padding(.trailing, 12)
         .frame(height: QuickPanelLayout.headerHeight, alignment: .bottom)
+        .background { mover }
     }
 
     private var subtitle: String {
@@ -142,7 +185,7 @@ struct QuickTranslateView: View {
                 .foregroundStyle(.secondary)
             Image(systemName: "arrow.right")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(QuickPanelPalette.line)
+                .foregroundStyle(.secondary)
             Text(Language.named(languages.target)?.name ?? languages.target)
         }
         .font(.system(size: 11, weight: .medium))
@@ -172,7 +215,7 @@ struct QuickTranslateView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 14)
                         .overlay(alignment: .leading) {
-                            Capsule().fill(QuickPanelPalette.line).frame(width: 3)
+                            Capsule().fill(.primary.opacity(0.2)).frame(width: 3)
                         }
                         .transition(.opacity)
                 }
@@ -279,8 +322,9 @@ struct QuickTranslateView: View {
             .disabled(quick.translatedText.isEmpty)
         }
         .buttonStyle(QuickPanelButtonStyle())
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 20)
         .frame(height: QuickPanelLayout.footerHeight)
+        .background { mover }
     }
 
     // MARK: - 表示用

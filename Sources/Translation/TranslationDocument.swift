@@ -293,16 +293,14 @@ final class TranslationDocument {
         do {
             if let range = chunk.lineRange {
                 let lines = Array(richLines[range])
-                let result = try await engine.translate(lines: lines, request: request) { [weak self] partial in
-                    Task { @MainActor in self?.update(index) { $0.lines = partial } }
-                }
+                let pacer = UpdatePacer<[String]> { [weak self] partial in self?.update(index) { $0.lines = partial } }
+                let result = try await engine.translate(lines: lines, request: request) { pacer.send($0) }
                 guard !cancelled else { return }
                 results[index].lines = result.lines
                 results[index].failedPieces = result.failedPieces
             } else {
-                let outcome = try await engine.translate(request) { [weak self] partial in
-                    Task { @MainActor in self?.update(index) { $0.text = partial } }
-                }
+                let pacer = UpdatePacer<String> { [weak self] partial in self?.update(index) { $0.text = partial } }
+                let outcome = try await engine.translate(request) { pacer.send($0) }
                 guard !cancelled else { return }
                 results[index].text = outcome.text
                 results[index].failedPieces = outcome.failedPieces

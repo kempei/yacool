@@ -21,10 +21,12 @@ struct QuickPanelLayout: Equatable {
     static let footerHeight: CGFloat = 50
     /// 影と縁の光のための、ウインドウの内側の余白
     static let margin: CGFloat = 36
+    /// 隅のつまみが、ガラスの外にはみ出す分
+    static let gripOverhang: CGFloat = 6
     private static let gap: CGFloat = 14
     private static let lineHeight: CGFloat = 27
     /// 訳文の左右と上下の余白
-    private static let sideInsets: CGFloat = 48
+    private static let sideInsets: CGFloat = 60
     private static let chrome: CGFloat = 40
 
     func frame(height: CGFloat) -> CGRect {
@@ -41,19 +43,54 @@ struct QuickPanelLayout: Equatable {
                       height: full.height + Self.headerHeight + Self.footerHeight + Self.margin * 2)
     }
 
-    /// 手で動かした後も含めて、いまのウインドウの中で訳文の部分がある場所 (画面の座標)
-    func textFrame(height: CGFloat, in window: CGRect) -> CGRect {
-        let original = windowFrame
-        return frame(height: height).offsetBy(dx: window.minX - original.minX, dy: window.minY - original.minY)
+    enum Corner: CaseIterable {
+        case topLeft, topRight, bottomLeft, bottomRight
+        var isTop: Bool { self == .topLeft || self == .topRight }
+        var isLeft: Bool { self == .topLeft || self == .bottomLeft }
+    }
+
+    /// 手で大きさを変えられる、いちばん狭い幅 (操作の行が収まる幅)
+    static let minWidth: CGFloat = 320
+
+    /// 手で決めた場所と大きさ
+    init(text: CGRect, growsUp: Bool) {
+        self.init(x: text.minX, width: text.width, anchorY: growsUp ? text.minY : text.maxY,
+                  growsUp: growsUp, maxHeight: text.height)
+    }
+
+    init(x: CGFloat, width: CGFloat, anchorY: CGFloat, growsUp: Bool, maxHeight: CGFloat) {
+        self.x = x
+        self.width = width
+        self.anchorY = anchorY
+        self.growsUp = growsUp
+        self.maxHeight = maxHeight
+    }
+
+    /// 隅をつかんで動かしたときの訳文の部分。向かいの隅は動かさず、limits (画面) の外へは広げない
+    static func resize(_ text: CGRect, corner: Corner, by delta: CGSize, limits: CGRect) -> CGRect {
+        var (left, right, bottom, top) = (text.minX, text.maxX, text.minY, text.maxY)
+        if corner.isLeft {
+            left = min(max(left + delta.width, min(limits.minX, text.minX)), right - minWidth)
+        } else {
+            right = max(min(right + delta.width, max(limits.maxX, text.maxX)), left + minWidth)
+        }
+        if corner.isTop {
+            top = max(min(top + delta.height, max(limits.maxY, text.maxY)), bottom + minHeight)
+        } else {
+            bottom = min(max(bottom + delta.height, min(limits.minY, text.minY)), top - minHeight)
+        }
+        return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
     }
 
     enum Edge { case header, body, footer }
 
     /// マウスがパネルのどこにあるか (外なら nil)。行が広がっている間は、その行の上も端とみなす
     static func edge(at point: CGPoint, text: CGRect, header: Bool, footer: Bool) -> Edge? {
-        guard point.x >= text.minX, point.x <= text.maxX else { return nil }
-        let top = text.maxY + (header ? headerHeight : 0)
-        let bottom = text.minY - (footer ? footerHeight : 0)
+        // 隅のつまみは少し外にはみ出している
+        let slack = header || footer ? gripOverhang : 0
+        guard point.x >= text.minX - slack, point.x <= text.maxX + slack else { return nil }
+        let top = text.maxY + (header ? headerHeight + slack : 0)
+        let bottom = text.minY - (footer ? footerHeight + slack : 0)
         guard point.y >= bottom, point.y <= top else { return nil }
         let zone = min(20, text.height * 0.3)
         if point.y >= text.maxY - zone { return .header }

@@ -12,11 +12,28 @@ struct QuickTranslateEffectsTests {
         #expect(QuickTranslateEffects.flip(CGRect(x: 0, y: -500, width: 10, height: 100), primaryHeight: 1000).minY == 1400)
     }
 
-    @Test func seedStaysCenteredAndSmall() {
-        let wide = QuickTranslateEffects.seed(in: CGRect(x: 0, y: 0, width: 1400, height: 900))
-        #expect(wide == CGRect(x: 590, y: 420, width: 220, height: 60))
-        let tiny = QuickTranslateEffects.seed(in: CGRect(x: 100, y: 100, width: 4, height: 4))
-        #expect(tiny.midX == 102 && tiny.midY == 102 && tiny.width == 24)
+    // MARK: - 色
+
+    @Test func picksTheMostCommonVividColor() throws {
+        let white = Array(repeating: (red: CGFloat(1), green: CGFloat(1), blue: CGFloat(1)), count: 60)
+        let blue = Array(repeating: (red: CGFloat(0.1), green: CGFloat(0.4), blue: CGFloat(0.9)), count: 30)
+        let red = Array(repeating: (red: CGFloat(0.9), green: CGFloat(0.1), blue: CGFloat(0.1)), count: 10)
+        let found = try #require(QuickPanelTint.dominant(white + blue + red))
+        #expect(abs(found.hue - 0.604) < 0.01)
+        // 白黒のアイコンには色みがない
+        #expect(QuickPanelTint.dominant(white) == nil)
+    }
+
+    @Test func spectrumStaysAroundTheBaseColorAndLoops() {
+        for base in [0.02, 0.33, 0.6, 0.97] as [CGFloat] {
+            let tint = QuickPanelTint(hue: base, saturation: 0.7)
+            #expect(tint.spectrum.first == tint.main && tint.spectrum.last == tint.main)
+            for color in tint.spectrum {
+                let distance = abs(color.hueComponent - base)
+                #expect(min(distance, 1 - distance) < 0.21)
+            }
+            #expect(Set(tint.spectrum.map { Int($0.hueComponent * 100) }).count >= 5)
+        }
     }
 
     // MARK: - 位置と大きさ
@@ -69,12 +86,32 @@ struct QuickTranslateEffectsTests {
         #expect(edge(200, 70, footer: true) == .footer)
     }
 
-    @Test func textStaysWhereTheLayoutPutsIt() {
-        for growsUp in [false, true] {
-            let layout = QuickPanelLayout(x: 100, width: 400, anchorY: 500, growsUp: growsUp, maxHeight: 300)
-            #expect(layout.textFrame(height: 120, in: layout.windowFrame) == layout.frame(height: 120))
-            let moved = layout.textFrame(height: 120, in: layout.windowFrame.offsetBy(dx: 30, dy: -40))
-            #expect(moved == layout.frame(height: 120).offsetBy(dx: 30, dy: -40))
+    @Test func resizingKeepsTheOppositeCorner() {
+        let text = CGRect(x: 300, y: 300, width: 400, height: 200)
+        let limits = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        for corner in QuickPanelLayout.Corner.allCases {
+            let out = CGSize(width: corner.isLeft ? -50 : 50, height: corner.isTop ? 40 : -40)
+            func check(_ result: CGRect) {
+                #expect(corner.isLeft ? result.maxX == text.maxX : result.minX == text.minX)
+                #expect(corner.isTop ? result.minY == text.minY : result.maxY == text.maxY)
+            }
+            let wider = QuickPanelLayout.resize(text, corner: corner, by: out, limits: limits)
+            #expect(wider.size == CGSize(width: 450, height: 240))
+            check(wider)
+            // 縮めすぎても、読める大きさで止まる
+            let tiny = QuickPanelLayout.resize(
+                text, corner: corner, by: CGSize(width: -out.width * 100, height: -out.height * 100), limits: limits)
+            #expect(tiny.size == CGSize(width: QuickPanelLayout.minWidth, height: QuickPanelLayout.minHeight))
+            check(tiny)
+            // 画面の外へは広げない
+            let huge = QuickPanelLayout.resize(
+                text, corner: corner, by: CGSize(width: out.width * 100, height: out.height * 100), limits: limits)
+            #expect(limits.contains(huge))
+            check(huge)
+            for growsUp in [false, true] {
+                let layout = QuickPanelLayout(text: wider, growsUp: growsUp)
+                #expect(layout.frame(height: wider.height) == wider)
+            }
         }
     }
 

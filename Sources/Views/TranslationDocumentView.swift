@@ -14,7 +14,7 @@ struct TranslationDocumentView: View {
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(document.chunks) { chunk in
-                chunkView(chunk.id)
+                ChunkText(document: document, index: chunk.id, fontSize: fontSize, reveals: reveals, revealHeld: revealHeld)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onAppear { document.appeared(chunk.id) }
                     .onDisappear { document.disappeared(chunk.id) }
@@ -22,29 +22,38 @@ struct TranslationDocumentView: View {
         }
     }
 
-    @ViewBuilder
-    private func chunkView(_ index: Int) -> some View {
-        let translated = document.hasOutput(index)
-        Group {
-            if reveals, translated {
-                let rich = document.displayRich(index)
-                let plain = document.displayText(index)
-                RevealingText(
-                    text: rich.map { Text($0) } ?? Text(plain).font(.system(size: fontSize)),
-                    count: rich?.characters.count ?? plain.count,
-                    finished: document.results[index].status == .done,
-                    held: revealHeld)
-            } else if let rich = document.displayRich(index) {
-                Text(rich)
-                    .textSelection(.enabled)
-            } else {
-                Text(document.displayText(index))
-                    .font(.system(size: fontSize))
-                    .textSelection(.enabled)
+    /// 訳文の 1 区画。別の View にして、この区画の訳文が変わったときだけ作り直させる
+    private struct ChunkText: View {
+        let document: TranslationDocument
+        let index: Int
+        let fontSize: CGFloat
+        let reveals: Bool
+        let revealHeld: Bool
+
+        var body: some View {
+            let translated = document.hasOutput(index)
+            Group {
+                if reveals, translated {
+                    let rich = document.displayRich(index)
+                    let plain = document.displayText(index)
+                    RevealingText(
+                        text: rich.map { Text($0) } ?? Text(plain).font(.system(size: fontSize)),
+                        count: rich?.characters.count ?? plain.count,
+                        finished: document.results[index].status == .done,
+                        held: revealHeld)
+                } else if let rich = document.displayRich(index) {
+                    Text(rich)
+                        .textSelection(.enabled)
+                } else {
+                    Text(document.displayText(index))
+                        .font(.system(size: fontSize))
+                        .textSelection(.enabled)
+                }
             }
+            // ガラスの上では後ろの色に紛れるので、少し濃くする
+            .foregroundStyle(.primary.opacity(translated ? 1 : reveals ? 0.42 : 0.26))
+            .accessibilityHint(translated ? "" : "まだ翻訳していない原文")
         }
-        .foregroundStyle(translated ? .primary : .tertiary)
-        .accessibilityHint(translated ? "" : "まだ翻訳していない原文")
     }
 }
 
