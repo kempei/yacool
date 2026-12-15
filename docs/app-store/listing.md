@@ -13,9 +13,9 @@ App Store Connect に入力する内容の下書きです。文字数の上限�
 | 主な言語 | 日本語 |
 | バンドル ID | com.iga-network.yaku |
 | SKU | yaku-ios |
-| サポート URL | https://github.com/kempei/yaku/issues |
-| マーケティング URL | https://github.com/kempei/yaku |
-| プライバシーポリシー URL | https://github.com/kempei/yaku/blob/main/docs/privacy-policy.md |
+| サポート URL | https://github.com/kempei/yacool/issues |
+| マーケティング URL | https://github.com/kempei/yacool |
+| プライバシーポリシー URL | https://github.com/kempei/yacool/blob/main/docs/privacy-policy.md |
 | 著作権 | 2026 kempei |
 
 「Yacool」だけの名前が空いていれば、それでもかまいません。

@@ -43,7 +43,7 @@ Yacool (以下「本アプリ」) は、原文と訳文を並べて翻訳する 
 
 ## お問い合わせ
 
-[GitHub の Issues](https://github.com/kempei/yaku/issues) からお知らせください。
+[GitHub の Issues](https://github.com/kempei/yacool/issues) からお知らせください。
 
 ## 変更
 

@@ -14,7 +14,7 @@
 
 ## ダウンロード (Mac)
 
-**[最新版をダウンロード](https://github.com/kempei/yaku/releases/latest)** (macOS 14 以降、Apple Silicon / Intel)
+**[最新版をダウンロード](https://github.com/kempei/yacool/releases/latest)** (macOS 14 以降、Apple Silicon / Intel)
 
 - Releases のページから `Yacool-<版>.dmg` をダウンロードして開き、Yacool を「アプリケーション」にドラッグしてください。
 - 初回起動時に翻訳モデル (PLaMo 3 Translate) を Hugging Face からダウンロードします。
