@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 共有メニューの「Yaku で翻訳」。選んだ文章をシートの中で PLaMo API で訳す。
+/// 共有メニューの「Yacool で翻訳」。選んだ文章をシートの中で PLaMo API で訳す。
 /// 拡張の中では端末内のモデルを動かせない (メモリの上限が小さく、モデルはアプリの中にある) ため、API だけを使う。
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
@@ -61,7 +61,7 @@ final class ShareTranslation {
         }
         source = text
         guard let key = APIKeyStore.load() else {
-            phase = .failed("共有メニューからの翻訳には PLaMo API のキーが要ります。Yaku の設定の「PLaMo API」でキーを入力してください。")
+            phase = .failed("共有メニューからの翻訳には PLaMo API のキーが要ります。Yacool の設定の「PLaMo API」でキーを入力してください。")
             return
         }
         // 日本語の文章は英語に、それ以外は日本語に訳す

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct YakuApp: App {
+struct YacoolApp: App {
     @State private var model: AppModel
     #if os(macOS)
     /// ショートカットキーで前面のアプリの文章を翻訳する (アプリの起動中ずっと有効)
@@ -71,8 +71,8 @@ struct RootView: View {
         .onAppear {
             model.loadSelectedModel()
             #if DEBUG
-            // App Store のスクリーンショット用: `-YakuDemoTextFile <path>` で、その文章を訳す
-            if let path = UserDefaults.standard.string(forKey: "YakuDemoTextFile"),
+            // App Store のスクリーンショット用: `-YacoolDemoTextFile <path>` で、その文章を訳す
+            if let path = UserDefaults.standard.string(forKey: "YacoolDemoTextFile"),
                let text = try? String(contentsOfFile: path, encoding: .utf8) {
                 model.translateExternal(text)
             }

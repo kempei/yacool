@@ -1,5 +1,5 @@
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 @Suite struct PFML3Tests {
     @Test func buildsSakuttoCompatiblePrompt() throws {

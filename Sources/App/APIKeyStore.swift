@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// PLaMo API キーをキーチェーンに保存する。
-/// iPhone では共有メニューの拡張 (YakuShare) からも読めるよう、アプリと拡張で共有するグループに置く。
+/// iPhone では共有メニューの拡張 (YacoolShare) からも読めるよう、アプリと拡張で共有するグループに置く。
 enum APIKeyStore {
     private static let service = "com.iga-network.yaku.plamo-api"
     private static let account = "default"
@@ -53,7 +53,7 @@ enum APIKeyStore {
         if status == errSecItemNotFound {
             var item = sharedQuery
             item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "Yaku PLaMo API key"
+            item[kSecAttrLabel as String] = "Yacool PLaMo API key"
             #if os(iOS)
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             #endif

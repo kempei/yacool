@@ -79,7 +79,7 @@ final class QuickTranslator {
     @ObservationIgnored private var resizing = false
     private var task: Task<Void, Never>?
     private var generation = 0
-    /// Yaku 以外で最後に前面にいたアプリ (パネルを操作中にもう一度押したときに読み直す相手)
+    /// Yacool 以外で最後に前面にいたアプリ (パネルを操作中にもう一度押したときに読み直す相手)
     private var lastExternalApp: NSRunningApplication?
 
     init(model: AppModel) {
@@ -529,7 +529,7 @@ final class QuickTranslator {
         let panel = QuickTranslatePanel(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Yaku クイック翻訳"
+        panel.title = "Yacool クイック翻訳"
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false

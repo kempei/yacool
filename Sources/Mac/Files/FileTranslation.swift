@@ -175,7 +175,7 @@ final class FileTranslationJob: Identifiable {
         let source = source
         task = Task.detached(priority: .userInitiated) { [weak self] in
             let work = FileManager.default.temporaryDirectory
-                .appendingPathComponent("YakuFile-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("YacoolFile-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: work) }
             do {
                 try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)

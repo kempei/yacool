@@ -1,14 +1,14 @@
-# Yaku: 開発メモ
+# Yacool: 開発メモ
 
 ## 配布用の DMG を作って公開する (Mac)
 
-`scripts/make-dmg.sh` で、Developer ID で署名して Apple の公証を受けた DMG を `.build/release/Yaku-<版>.dmg` に作る (SHA-256 は `.sha256` に書く)。版は `project.yml` の `MARKETING_VERSION`。モデルは DMG に入れない (アプリが初回起動時にダウンロードする)。
+`scripts/make-dmg.sh` で、Developer ID で署名して Apple の公証を受けた DMG を `.build/release/Yacool-<版>.dmg` に作る (SHA-256 は `.sha256` に書く)。版は `project.yml` の `MARKETING_VERSION`。モデルは DMG に入れない (アプリが初回起動時にダウンロードする)。
 
 手順:
 
 1. `project.yml` の `MARKETING_VERSION` を上げる。
 2. `scripts/make-dmg.sh` を実行する。公証の結果が出るまで数分から 20 分ほどかかるので、バックグラウンドで実行する。
-3. `gh release create v<版> .build/release/Yaku-<版>.dmg .build/release/Yaku-<版>.dmg.sha256` で GitHub の Releases に置く。説明には主な変更、インストール方法、ライセンス (PLaMo Community License、「Built with PLaMo」、モデルは DMG に含まれないこと) を書く。リリースの公開は外に出る操作なので、必ずユーザーに確かめてから行う。
+3. `gh release create v<版> .build/release/Yacool-<版>.dmg .build/release/Yacool-<版>.dmg.sha256` で GitHub の Releases に置く。説明には主な変更、インストール方法、ライセンス (PLaMo Community License、「Built with PLaMo」、モデルは DMG に含まれないこと) を書く。リリースの公開は外に出る操作なので、必ずユーザーに確かめてから行う。
 
 前提 (ユーザーが一度だけ用意済み。Claude は Apple ID やアプリ用パスワードを扱わない):
 

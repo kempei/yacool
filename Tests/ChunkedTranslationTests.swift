@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// 長い文章の区画分け
 struct ChunkerTests {

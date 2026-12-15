@@ -301,8 +301,8 @@ struct QuickTranslateView: View {
                 .help("もう一度読み取って翻訳する (\(quick.shortcut.displayName))")
                 .accessibilityLabel("もう一度読み取る")
             Button { quick.openInMainWindow() } label: { Image(systemName: "macwindow") }
-                .help("原文を Yaku のウインドウで開く")
-                .accessibilityLabel("Yaku のウインドウで開く")
+                .help("原文を Yacool のウインドウで開く")
+                .accessibilityLabel("Yacool のウインドウで開く")
                 .disabled(quick.sourceText.isEmpty)
             Button {
                 quick.copyTranslation()

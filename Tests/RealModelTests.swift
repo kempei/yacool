@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// 実モデルでの翻訳テスト。アプリのコンテナにモデルがダウンロード済みのときだけ動く。
 @Suite(.serialized) struct RealModelTests {

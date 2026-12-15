@@ -1,13 +1,13 @@
-# Yaku
+# Yacool
 
 オフラインまたはオンラインで原文と訳文を左右に並べて翻訳 & ファイル翻訳ができる Mac / iPhone 用アプリです。
 
-![Yaku のデモ: 端末内での翻訳、PLaMo API での翻訳と料金の目安、ほかのアプリからのクイック翻訳、PDF のファイル翻訳](docs/demo.gif)
+![Yacool のデモ: 端末内での翻訳、PLaMo API での翻訳と料金の目安、ほかのアプリからのクイック翻訳、PDF のファイル翻訳](docs/demo.gif)
 
 - **オフラインで翻訳できる**: 最初にモデルをダウンロードすれば、テキストもファイルもネットにつながずに訳せます。文章が端末の外に出ません。
 - **必要なときだけ高品質な API を使える**: 自分の PLaMo API キーを設定すると、より高品質な API で訳せます。月額の契約はなく、使った分だけの従量課金です。料金の目安はアプリに表示し、画面に表示した部分だけを送るので、無駄な料金がかかりません。
 - **どのアプリからでも翻訳できる (Mac)**: ショートカットキー (⌃Y) を押すと、前面のアプリで読んでいる文章や選んだ文字列をその場で訳します。
-- **ほかのアプリやショートカットから呼び出せる**: iPhone では、共有メニューの「Yaku で翻訳」で選んだ文章をその場で訳せます (PLaMo API を使います)。ショートカット・Siri・アクションボタン・コントロールセンターから、クリップボードの文章を Yaku で訳すこともできます。
+- **ほかのアプリやショートカットから呼び出せる**: iPhone では、共有メニューの「Yacool で翻訳」で選んだ文章をその場で訳せます (PLaMo API を使います)。ショートカット・Siri・アクションボタン・コントロールセンターから、クリップボードの文章を Yacool で訳すこともできます。
 - **ファイルを見た目のまま翻訳できる (Mac)**: PDF・Word・PowerPoint を、表・図・書式を保ったまま訳して保存します (PDF は、無料の [PdfCraft](https://github.com/storytold/pdfcraft) をアプリの設定から入れると、背景を残したまま文字だけを書き換えます)。
 - **書式や長さを気にしなくてよい**: 太字・リンク・箇条書きなどの書式を保ったまま訳します。文字数の上限もありません。
 - **無料でアカウントも要らない**: 広告も登録もなく、ソースコードは MIT ライセンスで公開しています。
@@ -16,7 +16,7 @@
 
 **[最新版をダウンロード](https://github.com/kempei/yaku/releases/latest)** (macOS 14 以降、Apple Silicon / Intel)
 
-- Releases のページから `Yaku-<版>.dmg` をダウンロードして開き、Yaku を「アプリケーション」にドラッグしてください。
+- Releases のページから `Yacool-<版>.dmg` をダウンロードして開き、Yacool を「アプリケーション」にドラッグしてください。
 - 初回起動時に翻訳モデル (PLaMo 3 Translate) を Hugging Face からダウンロードします。
 - iPhone 版はまだ配布していません。下の手順でビルドしてください。
 
@@ -26,7 +26,7 @@
 brew install xcodegen cmake
 scripts/build-llama-xcframework.sh   # llama.cpp b13171 から Vendor/llama.xcframework を作る (iOS シミュレータ対応)
 xcodegen generate
-open Yaku.xcodeproj
+open Yacool.xcodeproj
 ```
 
 - iPhone 実機のビルド時には Signing & Capabilities で自分のチームを選んでください。
@@ -54,9 +54,9 @@ open Yaku.xcodeproj
 | `Sources/Mac/` | クイック翻訳 (ショートカットキー・画面の文章の読み取り・浮かぶ訳文ウインドウ) |
 | `Sources/Views/SourceTextView.swift` | 原文の入力欄。「書式を保持」のオン・オフでペーストの扱いを切り替えます |
 | `Sources/Views/TranslatorView.swift` | 翻訳画面。iOS 26 / macOS 26 では Liquid Glass で表示します |
-| `Sources/Intents/YakuIntents.swift` | ショートカット・Siri 用の操作 (App Intents) |
+| `Sources/Intents/YacoolIntents.swift` | ショートカット・Siri 用の操作 (App Intents) |
 | `Extensions/Controls/` | コントロールセンターの「クリップボードを翻訳」(iOS 18 以降) |
-| `Extensions/Share/` | 共有メニューの「Yaku で翻訳」(iPhone。PLaMo API で訳します) |
+| `Extensions/Share/` | 共有メニューの「Yacool で翻訳」(iPhone。PLaMo API で訳します) |
 
 ## 書式付きのペースト
 
@@ -83,11 +83,11 @@ open Yaku.xcodeproj
 
 ## ショートカット・コントロールセンター・共有メニュー
 
-- **ショートカット・Siri・アクションボタン** (`Sources/Intents/YakuIntents.swift`): 「クリップボードを翻訳」と「テキストを翻訳」の 2 つの操作があります。どちらも Yaku を開いて、翻訳画面に文章を入れて訳します。ショートカット App に最初から並び、Siri には「Yaku で翻訳」「Yaku でクリップボードを翻訳」のように頼めます。
-- **コントロールセンター** (iOS 18 以降、`Extensions/Controls/`): 「クリップボードを翻訳」のコントロールを、コントロールセンター・ロック画面・アクションボタンに置けます。押すと `yaku://translate-clipboard` で Yaku を開きます。
+- **ショートカット・Siri・アクションボタン** (`Sources/Intents/YacoolIntents.swift`): 「クリップボードを翻訳」と「テキストを翻訳」の 2 つの操作があります。どちらも Yacool を開いて、翻訳画面に文章を入れて訳します。ショートカット App に最初から並び、Siri には「Yacool で翻訳」「Yacool でクリップボードを翻訳」のように頼めます。
+- **コントロールセンター** (iOS 18 以降、`Extensions/Controls/`): 「クリップボードを翻訳」のコントロールを、コントロールセンター・ロック画面・アクションボタンに置けます。押すと `yaku://translate-clipboard` で Yacool を開きます。
 - **URL**: `yaku://translate?text=…` で開くと、その文章を訳します。`yaku://translate-clipboard` はクリップボードの文章を訳します。
-- **共有メニュー** (iPhone、`Extensions/Share/`): ほかのアプリで文章を選んで「共有」→「Yaku」を選ぶと、シートの中で訳文を表示し、コピーできます。
-  - 共有メニューから呼ばれる拡張はメモリの上限が小さく、端末内のモデルを動かせないため、PLaMo API で訳します。Yaku の設定で API キーを入れておいてください。
+- **共有メニュー** (iPhone、`Extensions/Share/`): ほかのアプリで文章を選んで「共有」→「Yacool」を選ぶと、シートの中で訳文を表示し、コピーできます。
+  - 共有メニューから呼ばれる拡張はメモリの上限が小さく、端末内のモデルを動かせないため、PLaMo API で訳します。Yacool の設定で API キーを入れておいてください。
   - 日本語の文章は英語に、それ以外は日本語に訳します。モデルはお試し版 (期間が過ぎたら通常版) を使います。
   - ここで使った分は、アプリの料金の目安には入りません。
 
@@ -117,7 +117,7 @@ PDF・Word (.docx)・PowerPoint (.pptx) を訳して、同じフォルダに「�
 - **PDF**: [PdfCraft](https://github.com/storytold/pdfcraft) の `pdfcraft-cli` があればそれを使い、なければ PDFKit で描きます。
   - **PdfCraft がある場合** (`Sources/Mac/Files/PdfCraftPDFFile.swift`, `PdfCraft.swift`): `pdfcraft-cli mcp` を起動し、`text_paragraphs` で段落を読み、`text_edit` で段落の文字を描く命令そのものを訳文に書き換えます。背景・文字の色・位置は残り、元の文章はファイルから消えます。日本語の字形は、PdfCraft の配布版に入っているフォントから補います。描けない文字 (絵文字など) で断られたら、その文字を除いてやり直し、それでも断られた段落だけを下の方法で描きます。`run --script` は 1 か所失敗するとその後を全部止めるので、1 つずつ結果を受け取れる MCP で呼んでいます。
   - **PdfCraft がない場合** (`Sources/Mac/Files/PDFFile.swift`): 近い行を段落にまとめ、元のページの上でその場所を白く塗って訳文を描きます。収まらないときは文字を小さくします。元の文字はページの中に残ります (見えませんが、検索やコピーには出ます)。
-  - `pdfcraft-cli` は、設定の「一般 → PDF の翻訳」の「入れる」で、GitHub の最新版の `pdfcraft-cli-<版>-macos-universal.zip` を `~/Library/Application Support/Yaku/PdfCraft/` に入れます (`PdfCraftInstaller.swift`)。配布元の SHA256SUMS.txt と照らし合わせ、開発元 (Team ID DJ6XS33FX8) の Developer ID 署名を確かめてから入れます。PdfCraft.app (DMG) にはコマンドが入っていないので使えません。探す順番は、環境変数 `YAKU_PDFCRAFT_CLI`、設定で選んだ場所、Yaku が入れた場所、`/opt/homebrew/bin` などです。アプリには同梱していません (展開すると 200 MB ほどあります)。
+  - `pdfcraft-cli` は、設定の「一般 → PDF の翻訳」の「入れる」で、GitHub の最新版の `pdfcraft-cli-<版>-macos-universal.zip` を `~/Library/Application Support/Yaku/PdfCraft/` に入れます (`PdfCraftInstaller.swift`)。配布元の SHA256SUMS.txt と照らし合わせ、開発元 (Team ID DJ6XS33FX8) の Developer ID 署名を確かめてから入れます。PdfCraft.app (DMG) にはコマンドが入っていないので使えません。探す順番は、環境変数 `YAKU_PDFCRAFT_CLI`、設定で選んだ場所、Yacool が入れた場所、`/opt/homebrew/bin` などです。アプリには同梱していません (展開すると 200 MB ほどあります)。
   - 画像だけの PDF やパスワード付きの PDF は訳せません。
 
 ## 長い文章
@@ -129,7 +129,7 @@ PDF・Word (.docx)・PowerPoint (.pptx) を訳して、同じフォルダに「�
 ## テスト
 
 ```sh
-xcodebuild -project Yaku.xcodeproj -scheme Yaku -destination 'platform=macOS' test
+xcodebuild -project Yacool.xcodeproj -scheme Yacool -destination 'platform=macOS' test
 ```
 
 - `RealModelTests` は、Mac のアプリコンテナにモデルがダウンロード済みのときだけ、実際のモデルで翻訳します。

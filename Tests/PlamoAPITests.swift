@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// PLaMo API の応答の解釈 (ネットワークを使わない)
 struct PlamoAPIUnitTests {
@@ -126,7 +126,7 @@ extension PlamoAPILiveTests {
     @Test(.enabled(if: PlamoAPILiveTests.available))
     func translatesFilesWithAPI() async throws {
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("YakuFiles-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("YacoolFiles-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let engine = APITranslator(client: PlamoAPIClient(apiKey: Self.apiKey ?? "", model: .trial))
         for name in ["sample.docx", "sample.pptx", "sample.pdf"] {

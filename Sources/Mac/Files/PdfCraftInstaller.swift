@@ -4,7 +4,7 @@ import Foundation
 import Observation
 import Security
 
-/// PdfCraft のコマンド (pdfcraft-cli) を GitHub の最新版から取ってきて、Yaku 用の場所に入れる。
+/// PdfCraft のコマンド (pdfcraft-cli) を GitHub の最新版から取ってきて、Yacool 用の場所に入れる。
 ///
 /// PdfCraft の DMG (PdfCraft.app) にはコマンドが入っていないので、別に配られている
 /// `pdfcraft-cli-<版>-macos-universal.zip` を使う。配布元の SHA256SUMS.txt と照らし、
@@ -26,7 +26,7 @@ final class PdfCraftInstaller {
     nonisolated static let teamID = "DJ6XS33FX8"
     nonisolated static let latestRelease = URL(string: "https://api.github.com/repos/storytold/pdfcraft/releases/latest")!
 
-    /// Yaku が入れる場所: ~/Library/Application Support/Yaku/PdfCraft/
+    /// Yacool が入れる場所: ~/Library/Application Support/Yaku/PdfCraft/ (改名前のフォルダを使い続ける)
     nonisolated static var installDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Yaku/PdfCraft", isDirectory: true)
@@ -126,7 +126,7 @@ final class PdfCraftInstaller {
             .map { String(format: "%02x", $0) }.joined()
         guard digest == expected else { throw Failure.checksum }
 
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("YakuPdfCraft-\(UUID().uuidString)")
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent("YacoolPdfCraft-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: work) }
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         try Archive.extract(downloaded, to: work)

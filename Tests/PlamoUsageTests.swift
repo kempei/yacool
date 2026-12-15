@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// API の料金の目安
 @MainActor

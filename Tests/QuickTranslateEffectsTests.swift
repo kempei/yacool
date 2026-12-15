@@ -1,7 +1,7 @@
 #if os(macOS)
 import CoreGraphics
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 @MainActor
 struct QuickTranslateEffectsTests {

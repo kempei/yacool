@@ -86,7 +86,7 @@ enum PdfCraft {
             _ = try request("initialize", params: [
                 "protocolVersion": "2025-06-18",
                 "capabilities": [String: Any](),
-                "clientInfo": ["name": "Yaku", "version": "1"],
+                "clientInfo": ["name": "Yacool", "version": "1"],
             ])
             try send(["jsonrpc": "2.0", "method": "notifications/initialized"])
         }

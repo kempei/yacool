@@ -1,7 +1,7 @@
 import Foundation
 import PDFKit
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// 行の先頭に「訳:」を付けるだけの翻訳器 (書式の印はそのまま残す)
 private actor PrefixEngine: TranslationEngine {
@@ -21,7 +21,7 @@ struct FileTranslationTests {
 
     /// 作業用の空のフォルダ
     private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("YakuTests-\(UUID().uuidString)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("YacoolTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -167,7 +167,7 @@ struct PdfCraftTests {
         .appendingPathComponent("Fixtures/sample.pdf")
 
     private func makeTemporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("YakuTests-\(UUID().uuidString)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("YacoolTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

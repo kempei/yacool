@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 @MainActor
 struct UpdatePacerTests {

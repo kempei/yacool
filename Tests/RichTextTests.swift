@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 @Suite struct PlaceholderTagTests {
     @Test func parsesNestedRuns() throws {

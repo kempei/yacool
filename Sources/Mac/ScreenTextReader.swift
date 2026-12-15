@@ -27,7 +27,7 @@ enum ScreenTextError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notTrusted:
-            "ほかのアプリの文章を読むには、システム設定の「プライバシーとセキュリティ」→「アクセシビリティ」で Yaku を許可してください。"
+            "ほかのアプリの文章を読むには、システム設定の「プライバシーとセキュリティ」→「アクセシビリティ」で Yacool を許可してください。"
         case .noWindow(let app):
             "\(app) のウインドウが見つかりませんでした。"
         case .noText(let app):

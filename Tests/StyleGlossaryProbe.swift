@@ -1,10 +1,10 @@
 import Foundation
 import Testing
-@testable import Yaku
+@testable import Yacool
 
 /// 0.8B と 2B で文体指定・用語集がどれだけ効くかを比べる調査用テスト。
 /// 時間がかかるので通常は動かさない。実行するとき:
-///   TEST_RUNNER_YAKU_PROBE=1 xcodebuild ... test -only-testing:YakuTests/StyleGlossaryProbe
+///   TEST_RUNNER_YAKU_PROBE=1 xcodebuild ... test -only-testing:YacoolTests/StyleGlossaryProbe
 @Suite(.serialized) struct StyleGlossaryProbe {
     static var enabled: Bool { ProcessInfo.processInfo.environment["YAKU_PROBE"] != nil }
 

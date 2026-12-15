@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// PLaMo API に文章を送る前に、送り先と扱いを示して同意をもらう画面。
-/// アプリと共有メニューの拡張 (YakuShare) の両方で使うので、AppModel には触らない。
+/// アプリと共有メニューの拡張 (YacoolShare) の両方で使うので、AppModel には触らない。
 struct APIConsentView: View {
     /// 「同意して使う」
     let agree: () -> Void
@@ -23,7 +23,7 @@ struct APIConsentView: View {
                 point("lock.shield",
                       "端末内のモデルを使えば、文章は端末の外に出ません。")
                 point("person.crop.circle.badge.xmark",
-                      "Yaku の開発者は、送った文章を受け取りも保存もしません。")
+                      "Yacool の開発者は、送った文章を受け取りも保存もしません。")
             }
             if let url = URL(string: "https://plamo.preferredai.jp/api") {
                 Link("PLaMo API について", destination: url)

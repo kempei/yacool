@@ -4,7 +4,7 @@ import WidgetKit
 
 /// コントロールセンター・ロック画面・アクションボタンに置く「クリップボードを翻訳」
 @main
-struct YakuControls: WidgetBundle {
+struct YacoolControls: WidgetBundle {
     var body: some Widget {
         TranslateClipboardControl()
     }
@@ -13,17 +13,17 @@ struct YakuControls: WidgetBundle {
 struct TranslateClipboardControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.iga-network.yaku.translate-clipboard") {
-            ControlWidgetButton(action: OpenYakuClipboardIntent()) {
+            ControlWidgetButton(action: OpenYacoolClipboardIntent()) {
                 Label("クリップボードを翻訳", systemImage: "translate")
             }
         }
         .displayName("クリップボードを翻訳")
-        .description("Yaku を開いて、クリップボードの文章を訳します。")
+        .description("Yacool を開いて、クリップボードの文章を訳します。")
     }
 }
 
-/// コントロールから Yaku を開く。拡張の中では訳せないので、アプリの URL を開いてアプリに任せる
-struct OpenYakuClipboardIntent: AppIntent {
+/// コントロールから Yacool を開く。拡張の中では訳せないので、アプリの URL を開いてアプリに任せる
+struct OpenYacoolClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "クリップボードを翻訳"
     static let isDiscoverable = false
 

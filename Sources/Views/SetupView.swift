@@ -17,7 +17,7 @@ struct SetupView: View {
                     .padding(.top, 40)
 
                 VStack(spacing: 8) {
-                    Text("Yaku へようこそ")
+                    Text("Yacool へようこそ")
                         .font(.largeTitle.bold())
                     Text("端末の中だけで翻訳します。テキストが外部に送られることはありません。")
                         .multilineTextAlignment(.center)

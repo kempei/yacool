@@ -72,7 +72,7 @@ struct TranslatorView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: finishedCount)
         #endif
         #if os(macOS)
-        .navigationTitle("Yaku")
+        .navigationTitle("Yacool")
         .toolbar { macToolbar }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, FileTranslation.isSupported(url) else { return false }
@@ -103,7 +103,7 @@ struct TranslatorView: View {
     #if os(iOS)
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Yaku")
+            Text("Yacool")
                 .font(.title3.bold())
             engineBadge
             Spacer()
