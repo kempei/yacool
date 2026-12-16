@@ -11,6 +11,8 @@ struct ScreenText: Sendable {
         case webContent
         /// ウインドウ内のテキスト
         case window
+        /// 画面の囲んだ範囲の画像から読み取った文字
+        case capture
     }
 
     var text: String

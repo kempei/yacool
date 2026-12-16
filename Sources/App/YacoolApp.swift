@@ -42,6 +42,13 @@ struct YacoolApp: App {
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                 Divider()
                 Button("前面のアプリの文章を翻訳 (\(quick.shortcut.displayName))") { quick.trigger() }
+                Button("画面の範囲を囲んで翻訳 (\(quick.captureShortcut.displayName))") {
+                    // メニューが消えてから画面を撮る
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        quick.capture()
+                    }
+                }
             }
         }
         #endif

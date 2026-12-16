@@ -479,15 +479,14 @@ struct GlossarySettingsView: View {
 private struct QuickTranslateSettingsSection: View {
     @Environment(QuickTranslator.self) private var quick
     @State private var trusted = ScreenTextReader.isTrusted
+    @State private var canCapture = ScreenCapture.isPermitted
 
     var body: some View {
         @Bindable var quick = quick
         Section {
             Toggle("ショートカットキーで前面のアプリの文章を翻訳する", isOn: $quick.isEnabled)
             Picker("ショートカットキー", selection: $quick.shortcut) {
-                ForEach(HotKey.Shortcut.allCases) { shortcut in
-                    Text(shortcut.displayName).tag(shortcut)
-                }
+                shortcuts(except: quick.isCaptureEnabled ? quick.captureShortcut : nil)
             }
             .disabled(!quick.isEnabled)
             if quick.isEnabled && quick.registrationFailed {
@@ -504,7 +503,7 @@ private struct QuickTranslateSettingsSection: View {
                         Text("未許可").foregroundStyle(.secondary)
                         Button("許可する…") {
                             ScreenTextReader.requestTrust()
-                            quick.openAccessibilitySettings()
+                            quick.openSettings(for: .accessibility)
                         }
                     }
                 }
@@ -520,8 +519,48 @@ private struct QuickTranslateSettingsSection: View {
             // システム設定で許可されたら表示を更新する
             while !Task.isCancelled {
                 trusted = ScreenTextReader.isTrusted
+                canCapture = ScreenCapture.isPermitted
                 try? await Task.sleep(for: .seconds(1.5))
             }
+        }
+        Section {
+            Toggle("ショートカットキーで画面の範囲を囲んで翻訳する", isOn: $quick.isCaptureEnabled)
+            Picker("ショートカットキー", selection: $quick.captureShortcut) {
+                shortcuts(except: quick.isEnabled ? quick.shortcut : nil)
+            }
+            .disabled(!quick.isCaptureEnabled)
+            if quick.isCaptureEnabled && quick.captureRegistrationFailed {
+                Label("このショートカットはほかで使われています。別のキーを選んでください。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+            }
+            LabeledContent("画面収録") {
+                if canCapture {
+                    Label("許可されています", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    HStack {
+                        Text("未許可").foregroundStyle(.secondary)
+                        Button("許可する…") {
+                            quick.requestCapturePermission()
+                            quick.openSettings(for: .screenRecording)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("画面の範囲を翻訳")
+        } footer: {
+            Text("画像の中の文字や動画の字幕など、選択できない文字を、画面をドラッグで囲んで翻訳します。文字の読み取りはこの Mac の中で行い、画像を外に送ることはありません。画面収録の許可が必要です。許可して Yacool を開き直すと、画面の取り込みについての確認がもう 1 つ出ます。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// もう一方の機能で使っているキーは選べないようにする
+    private func shortcuts(except used: HotKey.Shortcut?) -> some View {
+        ForEach(HotKey.Shortcut.allCases.filter { $0 != used }) { shortcut in
+            Text(shortcut.displayName).tag(shortcut)
         }
     }
 }

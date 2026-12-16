@@ -170,6 +170,7 @@ struct QuickTranslateView: View {
     private var subtitle: String {
         guard let screen = quick.screenText else {
             if case .failed = quick.phase { return "読み取れませんでした" }
+            if quick.phase == .ready { return "画面の範囲を翻訳" }
             return "読み取っています…"
         }
         // 選択範囲なら、どこの文章かは見ればわかるので題名は省く
@@ -204,6 +205,14 @@ struct QuickTranslateView: View {
             QuickPanelSkeleton()
         case .failed(let message):
             failure(message)
+        case .ready:
+            Label {
+                Text("準備ができました。\(quick.captureShortcut.displayName) を押して、訳したいところをドラッグで囲んでください。")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            .font(.system(size: 14))
         case .translating, .done:
             VStack(alignment: .leading, spacing: 14) {
                 if showOriginal {
@@ -249,15 +258,15 @@ struct QuickTranslateView: View {
                 Text(message)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: quick.needsPermission ? "lock.shield" : "exclamationmark.triangle")
+                Image(systemName: quick.neededPermission != nil ? "lock.shield" : "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
             .font(.system(size: 14))
             HStack {
-                if quick.needsPermission {
-                    Button("システム設定を開く") { quick.openAccessibilitySettings() }
+                if let permission = quick.neededPermission {
+                    Button("システム設定を開く") { quick.openSettings(for: permission) }
                 }
-                Button("もう一度読み取る") { quick.reread() }
+                Button(quick.isCapture ? "もう一度囲む" : "もう一度読み取る") { quick.reread() }
             }
         }
     }
@@ -297,9 +306,10 @@ struct QuickTranslateView: View {
             .help(showOriginal ? "原文を隠す" : "原文を表示")
             .accessibilityLabel(showOriginal ? "原文を隠す" : "原文を表示")
             .disabled(quick.sourceText.isEmpty)
-            Button { quick.reread() } label: { Image(systemName: "arrow.clockwise") }
-                .help("もう一度読み取って翻訳する (\(quick.shortcut.displayName))")
-                .accessibilityLabel("もう一度読み取る")
+            Button { quick.reread() } label: { Image(systemName: quick.isCapture ? "viewfinder" : "arrow.clockwise") }
+                .help(quick.isCapture ? "別の範囲を囲んで翻訳する (\(quick.captureShortcut.displayName))"
+                    : "もう一度読み取って翻訳する (\(quick.shortcut.displayName))")
+                .accessibilityLabel(quick.isCapture ? "別の範囲を囲む" : "もう一度読み取る")
             Button { quick.openInMainWindow() } label: { Image(systemName: "macwindow") }
                 .help("原文を Yacool のウインドウで開く")
                 .accessibilityLabel("Yacool のウインドウで開く")
@@ -334,6 +344,7 @@ struct QuickTranslateView: View {
         case .selection: "選択範囲"
         case .webContent: "表示中の本文"
         case .window: "ウインドウの文章"
+        case .capture: "囲んだ範囲の文字"
         }
     }
 }

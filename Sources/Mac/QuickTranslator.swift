@@ -4,6 +4,7 @@ import Observation
 import SwiftUI
 
 /// クイック翻訳: ショートカットキーで前面のアプリの文章を読み取り、浮かぶパネルに訳文を出す。
+/// 画面の範囲を囲んで、画像の中の文字を訳すこともできる。
 @MainActor
 @Observable
 final class QuickTranslator {
@@ -13,6 +14,8 @@ final class QuickTranslator {
         case translating
         case done
         case failed(String)
+        /// 画面収録の許可がそろった
+        case ready
     }
 
     // 表示する内容
@@ -22,7 +25,11 @@ final class QuickTranslator {
     /// 訳文 (区画に分けて訳す。API なら表示している部分だけ)
     private(set) var document: TranslationDocument?
     private(set) var languages: (source: String?, target: String)?
-    private(set) var needsPermission = false
+    /// 読み取るのに足りない許可
+    enum Permission { case accessibility, screenRecording }
+    private(set) var neededPermission: Permission?
+    /// 画面の範囲を囲んで読み取っている (そうでなければ前面のアプリの文章)
+    private(set) var isCapture = false
     /// このパネルで使っている翻訳方法 (ショートカットを押すたびに設定の既定に戻る)
     private(set) var engine: EngineKind = .local
 
@@ -30,11 +37,20 @@ final class QuickTranslator {
     var isEnabled: Bool { didSet { save(); applyShortcut() } }
     var shortcut: HotKey.Shortcut { didSet { save(); applyShortcut() } }
     private(set) var registrationFailed = false
+    var isCaptureEnabled: Bool { didSet { save(); applyShortcut() } }
+    var captureShortcut: HotKey.Shortcut { didSet { save(); applyShortcut() } }
+    private(set) var captureRegistrationFailed = false
 
     private let model: AppModel
     /// API の料金の目安
     var apiUsage: PlamoUsageLedger { model.apiUsage }
     private var hotKey: HotKey?
+    private var captureHotKey: HotKey?
+    @ObservationIgnored private let picker = ScreenRegionPicker()
+    /// 画面を撮っている途中
+    @ObservationIgnored private var isCapturing = false
+    @ObservationIgnored private var preparedReader = false
+    @ObservationIgnored private var permissionTask: Task<Void, Never>?
     private var panel: QuickTranslatePanel?
     @ObservationIgnored private let effects = QuickTranslateEffects()
     /// 位置を調べている途中で、閉じたり押し直したりしたときに見分ける番号
@@ -86,9 +102,16 @@ final class QuickTranslator {
         self.model = model
         let defaults = UserDefaults.standard
         isEnabled = defaults.object(forKey: "quickTranslateEnabled") as? Bool ?? true
-        shortcut = defaults.string(forKey: "quickTranslateShortcut").flatMap(HotKey.Shortcut.init(rawValue:)) ?? .controlY
+        let saved = defaults.string(forKey: "quickTranslateShortcut").flatMap(HotKey.Shortcut.init(rawValue:)) ?? .controlY
+        shortcut = saved
+        isCaptureEnabled = defaults.object(forKey: "captureTranslateEnabled") as? Bool ?? true
+        captureShortcut = defaults.string(forKey: "captureTranslateShortcut").flatMap(HotKey.Shortcut.init(rawValue:))
+            ?? (saved == .controlShiftY ? .controlOptionY : .controlShiftY)
         hotKey = HotKey { [weak self] in self?.trigger() }
+        captureHotKey = HotKey { [weak self] in self?.capture() }
         applyShortcut()
+        // 画面収録を許可すると macOS がアプリを開き直すので、起動したときに続きから始める
+        if defaults.bool(forKey: Self.capturePermissionKey) { finishCapturePermission() }
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -109,10 +132,27 @@ final class QuickTranslator {
     private func save() {
         UserDefaults.standard.set(isEnabled, forKey: "quickTranslateEnabled")
         UserDefaults.standard.set(shortcut.rawValue, forKey: "quickTranslateShortcut")
+        UserDefaults.standard.set(isCaptureEnabled, forKey: "captureTranslateEnabled")
+        UserDefaults.standard.set(captureShortcut.rawValue, forKey: "captureTranslateShortcut")
     }
 
     private func applyShortcut() {
+        // 先に両方外す (互いのキーを入れ替えたときに、片方が登録できなくならないように)
+        hotKey?.unregister()
+        captureHotKey?.unregister()
         registrationFailed = !(hotKey?.register(isEnabled ? shortcut : nil) ?? false)
+        captureRegistrationFailed = !(captureHotKey?.register(isCaptureEnabled ? captureShortcut : nil) ?? false)
+        prepareReader()
+    }
+
+    /// 最初の読み取りで待たせないように、起動して落ち着いたころに文字認識を準備しておく
+    private func prepareReader() {
+        guard isCaptureEnabled, !preparedReader else { return }
+        preparedReader = true
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(3))
+            await ImageTextReader.prepare()
+        }
     }
 
     // MARK: - 実行
@@ -122,6 +162,8 @@ final class QuickTranslator {
         let me = ProcessInfo.processInfo.processIdentifier
         var target = NSWorkspace.shared.frontmostApplication
         if target?.processIdentifier == me { target = lastExternalApp }
+        picker.cancel()
+        isCapture = false
         engine = model.defaultEngine(for: .quick)
         present(reading: target)
         guard let target else {
@@ -133,12 +175,131 @@ final class QuickTranslator {
 
     /// パネルの「読み直す」
     func reread() {
+        if isCapture {
+            capture()
+            return
+        }
         present(reading: lastExternalApp)
         guard let app = lastExternalApp else {
             phase = .failed("翻訳するアプリが見つかりませんでした。翻訳したいアプリを前面にしてから \(shortcut.displayName) を押してください。")
             return
         }
         read(from: app)
+    }
+
+    /// 画面の範囲を囲んでもらい、その中の文字を訳す。囲んでいる途中でもう一度押すとやめる
+    func capture() {
+        if picker.isActive {
+            picker.cancel()
+            return
+        }
+        guard !isCapturing else { return }
+        guard ScreenCapture.isPermitted else {
+            requestCapturePermission()
+            failCapture(ScreenCapture.Failure.notPermitted)
+            return
+        }
+        isCapturing = true
+        Task {
+            defer { isCapturing = false }
+            do {
+                let shots = try await ScreenCapture.captureScreens()
+                picker.begin(shots) { [weak self] region in
+                    if let region { self?.read(region) }
+                }
+            } catch {
+                failCapture(error)
+            }
+        }
+    }
+
+    // MARK: - 画面収録の許可
+
+    private static let capturePermissionKey = "capturePermissionRequested"
+
+    /// 画面収録の許可を求める。
+    /// macOS は、設定での許可のほかに「画面を直接取り込んでよいか」を、初めて撮るときにも確かめる。
+    /// あとから不意に出ないように、許可されたらすぐ試しに 1 枚撮り、2 つの確認を続けて済ませてもらう
+    func requestCapturePermission() {
+        UserDefaults.standard.set(true, forKey: Self.capturePermissionKey)
+        ScreenCapture.requestPermission()
+        finishCapturePermission()
+    }
+
+    private func finishCapturePermission() {
+        permissionTask?.cancel()
+        permissionTask = Task { [weak self] in
+            // 設定で許可されるのを待つ (開き直したあとなら、すぐに進む)
+            let limit = ContinuousClock.now + .seconds(600)
+            repeat {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, ContinuousClock.now < limit else { return }
+            } while !ScreenCapture.isPermitted
+            UserDefaults.standard.removeObject(forKey: Self.capturePermissionKey)
+            guard (try? await ScreenCapture.captureScreens()) != nil, let self, !Task.isCancelled,
+                  !self.picker.isActive, self.phase != .reading else { return }
+            self.beginCapture(app: nil)
+            self.screenText = nil
+            self.sourceText = ""
+            self.phase = .ready
+            self.presentation += 1
+            self.show(from: nil)
+        }
+    }
+
+    /// 囲む前に失敗したことをパネルで知らせる
+    private func failCapture(_ error: any Error) {
+        beginCapture(app: nil)
+        screenText = nil
+        sourceText = ""
+        if !ScreenCapture.isPermitted { neededPermission = .screenRecording }
+        phase = .failed(error.localizedDescription)
+        presentation += 1
+        show(from: nil)
+    }
+
+    /// 前の翻訳を片付けて、囲んだ範囲の読み取りに切り替える
+    private func beginCapture(app: NSRunningApplication?) {
+        task?.cancel()
+        generation += 1
+        document?.cancel()
+        document = nil
+        isCapture = true
+        neededPermission = nil
+        engine = model.defaultEngine(for: .quick)
+        appIcon = app?.icon
+        appName = app?.localizedName
+        tint = QuickPanelTint(icon: app?.icon)
+    }
+
+    private func read(_ region: ScreenRegionPicker.Region) {
+        let app = ScreenCapture.app(at: CGPoint(x: region.rect.midX, y: region.rect.midY))
+        beginCapture(app: app)
+        phase = .reading
+        screenText = nil
+        sourceText = ""
+        let current = generation
+        let name = app?.localizedName ?? "画面"
+        let image = region.image
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<String, any Error> in
+                do { return .success(try await ImageTextReader.read(image)) } catch { return .failure(error) }
+            }.value
+            guard let self, self.generation == current, !Task.isCancelled else { return }
+            self.effects.finishScan()
+            switch result {
+            case .success(let text) where !text.isEmpty:
+                self.translate(ScreenText(text: text, source: .capture, appName: name))
+            case .success:
+                self.phase = .failed("囲んだ範囲に文字が見つかりませんでした。文字が入るように、少し広めに囲んでみてください。")
+            case .failure(let error):
+                self.phase = .failed(error.localizedDescription)
+            }
+        }
+        presentation += 1
+        let shown = presentation
+        if isPresented, !userPlaced { panelShown = false }
+        Task { await scanAndShow(region.rect, isSelection: true, presentation: shown) }
     }
 
     /// 翻訳方法を切り替えて、読み取った文章を訳し直す
@@ -154,13 +315,13 @@ final class QuickTranslator {
         task?.cancel()
         generation += 1
         let current = generation
-        needsPermission = false
+        neededPermission = nil
         document?.cancel()
         document = nil
 
         guard ScreenTextReader.isTrusted else {
             ScreenTextReader.requestTrust()
-            needsPermission = true
+            neededPermission = .accessibility
             screenText = nil
             phase = .failed(ScreenTextError.notTrusted.localizedDescription)
             effects.finishScan()
@@ -186,7 +347,7 @@ final class QuickTranslator {
             case .failure(let error):
                 self.screenText = nil
                 self.sourceText = ""
-                self.needsPermission = (error as? ScreenTextError).map { if case .notTrusted = $0 { true } else { false } } ?? false
+                if case ScreenTextError.notTrusted = error { self.neededPermission = .accessibility }
                 self.phase = .failed(error.localizedDescription)
             case .success(let screen):
                 self.translate(screen)
@@ -237,8 +398,13 @@ final class QuickTranslator {
         }
     }
 
-    func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+    /// システム設定の、許可の画面を開く
+    func openSettings(for permission: Permission) {
+        let pane = switch permission {
+        case .accessibility: "Privacy_Accessibility"
+        case .screenRecording: "Privacy_ScreenCapture"
+        }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
             NSWorkspace.shared.open(url)
         }
     }
@@ -296,22 +462,27 @@ final class QuickTranslator {
             let selection = await Self.selectionFrame(pid: pid, within: .milliseconds(200))
             let frame = await window
             guard let self, self.presentation == current else { return }
-            let started = ContinuousClock.now
             let height = NSScreen.screens.first?.frame.height ?? 0
             let target = selection.map { $0.insetBy(dx: -6, dy: -4) } ?? frame
             let rect = target.map { QuickTranslateEffects.flip($0, primaryHeight: height) }
-            if let rect {
-                self.effects.startScan(rect, tint: self.tint)
-                // もう読み終えていても、1 回はなぞる
-                if self.phase != .reading { self.effects.finishScan() }
-            }
-            // 光を先に見せながら、文章の長さがわかるのを少しだけ待つ (大きさと位置を決めるため)
-            repeat {
-                try? await Task.sleep(for: .milliseconds(20))
-            } while ContinuousClock.now - started < .milliseconds(self.phase == .reading ? 350 : 120)
-            guard self.presentation == current else { return }
-            self.show(from: rect, isSelection: selection != nil)
+            await self.scanAndShow(rect, isSelection: selection != nil, presentation: current)
         }
+    }
+
+    /// rect (画面の座標) を光でなぞってから、そのそばにパネルを出す
+    private func scanAndShow(_ rect: CGRect?, isSelection: Bool, presentation current: Int) async {
+        let started = ContinuousClock.now
+        if let rect {
+            effects.startScan(rect, tint: tint)
+            // もう読み終えていても、1 回はなぞる
+            if phase != .reading { effects.finishScan() }
+        }
+        // 光を先に見せながら、文章の長さがわかるのを少しだけ待つ (大きさと位置を決めるため)
+        repeat {
+            try? await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now - started < .milliseconds(phase == .reading ? 350 : 120)
+        guard presentation == current else { return }
+        show(from: rect, isSelection: isSelection)
     }
 
     /// 選択範囲の位置。相手のアプリの返事が遅ければ待たずに nil にする
