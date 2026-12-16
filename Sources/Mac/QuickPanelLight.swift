@@ -84,48 +84,21 @@ private struct QuickPanelFrost: NSViewRepresentable {
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 
+    static let edge = EdgeMask(radius: QuickPanelGlass.radius, feather: QuickPanelGlass.feather)
+
     /// 角の丸い四角の縁から内側へ濃くなる、伸び縮みできる画像
     static let mask: NSImage = {
-        let image = NSImage(cgImage: slice { inside in
+        let image = NSImage(cgImage: edge.image { inside in
             let t = min(1, inside / QuickPanelGlass.feather)
             return t * t * (3 - 2 * t)
-        }, size: NSSize(width: side, height: side))
-        image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
+        }, size: NSSize(width: edge.side, height: edge.side))
+        image.capInsets = NSEdgeInsets(top: edge.cap, left: edge.cap, bottom: edge.cap, right: edge.cap)
         image.resizingMode = .stretch
         return image
     }()
-
-    private static let cap = max(QuickPanelGlass.radius, QuickPanelGlass.feather)
-    private static let side = cap * 2 + 2
-    static let scale: CGFloat = 2
-    /// 画像の伸ばしてよい真ん中 (全体に対する割合)
-    static let center = CGRect(x: cap / side, y: cap / side, width: 2 / side, height: 2 / side)
-
-    /// 縁からの距離で濃さ (0〜1) を決めた、角の丸い四角の画像
-    static func slice(_ opacity: (CGFloat) -> CGFloat) -> CGImage {
-        let radius = QuickPanelGlass.radius
-        let pixels = Int(side * scale)
-        let context = CGContext(
-            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: pixels * 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let data = context.data!.assumingMemoryBound(to: UInt8.self)
-        for y in 0..<pixels {
-            for x in 0..<pixels {
-                // 中心から見た、縁までの距離
-                let dx = abs((CGFloat(x) + 0.5) / scale - side / 2) - (side / 2 - radius)
-                let dy = abs((CGFloat(y) + 0.5) / scale - side / 2) - (side / 2 - radius)
-                let inside = radius - hypot(max(dx, 0), max(dy, 0)) - min(max(dx, dy), 0)
-                let alpha = UInt8(255 * min(1, max(0, opacity(max(0, inside)))))
-                for channel in 0..<4 { data[(y * pixels + x) * 4 + channel] = alpha }
-            }
-        }
-        return context.makeImage()!
-    }
 }
 
-/// 縁にたまる虹色と、そこを回る照り返し。Core Animation に任せて、画面の合成側だけで動かす。
-/// (SwiftUI の TimelineView で描くと、円錐のグラデーションを毎フレーム CPU で塗ることになり、
-/// 翻訳中のスクロールがカクつく)
+/// 縁にたまる虹色と、そこを回る照り返し
 private struct QuickPanelGlint: NSViewRepresentable {
     let active: Bool
     let tint: QuickPanelTint
@@ -134,80 +107,32 @@ private struct QuickPanelGlint: NSViewRepresentable {
 
     func updateNSView(_ view: GlintView, context: Context) {
         view.tint = tint
-        view.active = active
+        view.glint.active = active
     }
 
     final class GlintView: NSView {
-        private let holder = CALayer()
-        private let aura = CAGradientLayer()
-        private let light = CAGradientLayer()
-        private let edge = CALayer()
-        private var laidOut: CGSize = .zero
-
         /// 縁でいちばん濃く、内側へなだらかに消える
-        private static let edgeMask = QuickPanelFrost.slice { inside in
+        private static let edge = QuickPanelFrost.edge.image { inside in
             let t = min(1, inside / 30)
             return 0.9 * pow(1 - t, 2.2)
         }
 
-        /// 落ち着いたら、後ろの色が主役になる濃さまで引く
-        private static let auraActive: Float = 0.95
-        private static let auraResting: Float = 0.75
+        let glint = EdgeGlint(mask: QuickPanelFrost.edge, edge: edge, aura: .around)
 
         var tint = QuickPanelTint.plain {
             didSet { if tint != oldValue { recolor() } }
         }
 
-        /// 色の尾を引いて、先が白く光る
         private func recolor() {
-            let clear = tint.main.withAlphaComponent(0)
-            let colors = tint.spectrum
-            aura.colors = colors.map(\.cgColor)
-            light.colors = [clear, colors[6], colors[0], colors[2], .white, clear, clear, colors[2], colors[0], .white, clear].map(\.cgColor)
-        }
-
-        var active = false {
-            didSet {
-                guard active != oldValue else { return }
-                if active { spin() }
-                CATransaction.begin()
-                CATransaction.setAnimationDuration(active ? 0.3 : 0.7)
-                CATransaction.setCompletionBlock { [weak self] in
-                    MainActor.assumeIsolated {
-                        // 消えたら止める (動かし続けると電力を使うため)
-                        if let self, !self.active { self.light.removeAllAnimations() }
-                    }
-                }
-                light.opacity = active ? 1 : 0
-                aura.opacity = active ? Self.auraActive : Self.auraResting
-                CATransaction.commit()
-            }
+            let colors = tint.spectrum.map(\.cgColor)
+            glint.setColors(aura: colors, tail: (colors[6], colors[0], colors[2]))
         }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            let root = CALayer()
-            layer = root
+            layer = glint.root
             wantsLayer = true
-            root.cornerRadius = QuickPanelGlass.radius
-            root.cornerCurve = .continuous
-            root.masksToBounds = true
-            for gradient in [aura, light] {
-                gradient.type = .conic
-                gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-                gradient.endPoint = CGPoint(x: 1, y: 0.5)
-            }
-            light.locations = [0, 0.08, 0.15, 0.21, 0.25, 0.29, 0.55, 0.65, 0.71, 0.75, 0.79]
             recolor()
-            edge.contents = Self.edgeMask
-            edge.contentsScale = QuickPanelFrost.scale
-            edge.contentsCenter = QuickPanelFrost.center
-            aura.opacity = Self.auraResting
-            light.opacity = 0
-            holder.addSublayer(aura)
-            holder.addSublayer(light)
-            holder.mask = edge
-            root.addSublayer(holder)
         }
 
         @available(*, unavailable)
@@ -217,30 +142,7 @@ private struct QuickPanelGlint: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            let size = bounds.size
-            guard size != laidOut, size.width > 0, size.height > 0 else { return }
-            laidOut = size
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            holder.frame = bounds
-            edge.frame = bounds
-            // 回しても角まで届く大きさの正方形
-            let side = hypot(size.width, size.height)
-            for gradient in [aura, light] {
-                gradient.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-                gradient.position = CGPoint(x: bounds.midX, y: bounds.midY)
-            }
-            CATransaction.commit()
-        }
-
-        private func spin() {
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-            spin.fromValue = 0
-            spin.toValue = -2 * Double.pi
-            spin.duration = 2.6
-            spin.repeatCount = .infinity
-            spin.isRemovedOnCompletion = false
-            light.add(spin, forKey: "spin")
+            glint.layout(in: bounds)
         }
     }
 }

@@ -16,6 +16,11 @@ struct TranslatorView: View {
     @Namespace private var glassSpace
     /// PLaMo API に切り替える前の同意
     @State private var consentRequest: APIConsentRequest?
+    @Environment(\.colorScheme) private var colorScheme
+    #if os(macOS)
+    /// 幅に余裕があれば「ファイルを翻訳」を文字でも出す
+    @State private var roomy = true
+    #endif
 
     enum Reading { case both, source, translation }
 
@@ -31,14 +36,19 @@ struct TranslatorView: View {
                     if !floatingBars { Divider() }
                 }
                 #endif
+                #if os(iOS)
                 topBar(collapsed: collapsed)
                 if !floatingBars { Divider() }
+                #endif
                 if wide {
+                    // 行をそろえてスクロールするので、上下の余白は左右で同じにする
                     HStack(spacing: 0) {
                         sourcePane
-                        Divider()
                         targetPane
+                            .padding(.trailing, 14)
                     }
+                    .padding(.top, 6)
+                    .padding(.bottom, 14)
                 } else {
                     // 訳文の読んでいる位置を保つため、たたんでも訳文は同じビューのまま
                     GeometryReader { panes in
@@ -46,14 +56,17 @@ struct TranslatorView: View {
                             if !collapsed {
                                 sourcePane
                                     .frame(height: panes.size.height * (reading == .source ? 0.68 : 0.5))
-                                Divider()
                             }
                             targetPane
+                                .padding(.horizontal, 10)
+                                .padding(.top, collapsed ? 2 : 6)
+                                .padding(.bottom, 6)
                         }
                     }
                 }
             }
         }
+        .background(TranslationSlab.canvas(dark: colorScheme == .dark).ignoresSafeArea())
         .apiConsentSheet($consentRequest) { model.setAPIConsent(true) }
         .onAppear {
             // 前回 API を使っていて、まだ同意していないとき (同意画面を入れる前の版から更新した場合)
@@ -73,6 +86,12 @@ struct TranslatorView: View {
         #endif
         #if os(macOS)
         .navigationTitle("Yacool")
+        .quietToolbar()
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.width >= 900, initial: true) { _, new in roomy = new }
+            }
+        }
         .toolbar { macToolbar }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, FileTranslation.isSupported(url) else { return false }
@@ -105,7 +124,10 @@ struct TranslatorView: View {
         HStack(spacing: 10) {
             Text("Yacool")
                 .font(.title3.bold())
+                .lineLimit(1)
+                .fixedSize()
             engineBadge
+                .layoutPriority(-1)
             Spacer()
             Button {
                 showSettings = true
@@ -126,13 +148,20 @@ struct TranslatorView: View {
         ToolbarItem(placement: .navigation) {
             engineBadge
         }
+        ToolbarItem(placement: .principal) {
+            LanguageBar(glass: floatingBars, compact: true)
+                .padding(.horizontal, floatingBars ? 6 : 0)
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 if let url = FileTranslation.chooseFile() { model.translateFile(url) }
             } label: {
-                Label("ファイルを翻訳", systemImage: "doc.text")
+                if roomy {
+                    Label("ファイルを翻訳", systemImage: "doc.text").labelStyle(.titleAndIcon)
+                } else {
+                    Label("ファイルを翻訳", systemImage: "doc.text").labelStyle(.iconOnly)
+                }
             }
-            .labelStyle(.titleAndIcon)
             .help("PDF・Word・PowerPoint のファイルを訳して「名前_ja」のように保存する (⌘O)。ウインドウにドロップしても訳せます")
             SettingsLink {
                 Label("設定", systemImage: "gearshape")
@@ -306,13 +335,16 @@ struct TranslatorView: View {
     @ViewBuilder
     private func pane<Content: View, Leading: View, Trailing: View>(
         showLeading: Bool = true,
+        /// いつでも見せておくか。そうでなければ、Mac では下の端にマウスを寄せたときだけ出す
+        pinned: Bool = false,
         @ViewBuilder content: () -> Content,
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         if #available(iOS 26, macOS 26, *) {
-            ZStack(alignment: .bottom) {
+            EdgeRevealed(pinned: pinned) {
                 content()
+            } bar: {
                 GlassEffectContainer(spacing: 12) {
                     HStack(spacing: 8) {
                         if showLeading {
@@ -348,7 +380,7 @@ struct TranslatorView: View {
 
     private var sourcePane: some View {
         @Bindable var model = model
-        return pane {
+        return pane(pinned: model.sourceText.isEmpty) {
             ZStack(alignment: .topLeading) {
                 SourceTextView(sync: sync, onUserScroll: { setReading(.source) }, bottomInset: barInset)
                 if model.sourceText.isEmpty {
@@ -407,7 +439,7 @@ struct TranslatorView: View {
 
     private var targetPane: some View {
         VStack(spacing: 0) {
-            pane(showLeading: showsRemainingNote) {
+            pane(showLeading: showsRemainingNote, pinned: showsRemainingNote || model.textEngine == .api || copied) {
                 Group {
                     if #available(macOS 15, iOS 18, *), let document = model.document {
                         SyncedTranslationScroll(document: document, sync: sync, bottomInset: barInset,
@@ -466,8 +498,9 @@ struct TranslatorView: View {
             }
             .animation(.snappy, value: model.isTranslating)
         }
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.secondary.opacity(0.08))
+        .background { TranslationSlab(active: model.isTranslating) }
     }
 
     /// API で表示していない部分を残しているときの案内を出すか (RemainingChunksNote と同じ条件)
@@ -517,6 +550,8 @@ struct LanguageBar: View {
     @Environment(AppModel.self) private var model
     /// ガラスのカプセルの中に置くとき。ボタンの枠を付けない
     var glass = false
+    /// ツールバーに置くとき。幅を言葉の長さに合わせる
+    var compact = false
 
     var body: some View {
         @Bindable var model = model
@@ -533,11 +568,11 @@ struct LanguageBar: View {
             } label: {
                 Text(sourceLabel)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .frame(minWidth: compact ? 64 : nil, maxWidth: compact ? nil : .infinity)
             }
             .menuStyle(.button)
             .menuButtonStyle(glass: glass)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: compact ? nil : .infinity)
 
             Button {
                 model.swapLanguages()
@@ -558,11 +593,11 @@ struct LanguageBar: View {
             } label: {
                 Text(Language.named(model.effectiveTarget)?.name ?? model.effectiveTarget)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .frame(minWidth: compact ? 64 : nil, maxWidth: compact ? nil : .infinity)
             }
             .menuStyle(.button)
             .menuButtonStyle(glass: glass)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: compact ? nil : .infinity)
 
             if model.effectiveTarget == "ja" || model.effectiveTarget == "ja-easy" {
                 Menu {
@@ -595,7 +630,79 @@ struct LanguageBar: View {
     }
 }
 
+/// 文章と、その上に浮かせる操作の行。Mac では、ふだんは文章だけを見せ、下の端にマウスを寄せると操作が現れる
+private struct EdgeRevealed<Content: View, Bar: View>: View {
+    let pinned: Bool
+    @ViewBuilder let content: Content
+    @ViewBuilder let bar: Bar
+    #if os(macOS)
+    @State private var near = false
+    @State private var hiding: Task<Void, Never>?
+    /// 下の端から、この高さまで寄せたら出す
+    private static var reach: CGFloat { 96 }
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        // VoiceOver ではマウスを寄せられないので、いつも出しておく
+        let shown = pinned || near || NSWorkspace.shared.isVoiceOverEnabled
+        GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+                content
+                bar
+                    .opacity(shown ? 1 : 0)
+                    .offset(y: shown ? 0 : 10)
+                    .allowsHitTesting(shown)
+            }
+            .animation(.smooth(duration: 0.25), value: shown)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): reveal(point.y > proxy.size.height - Self.reach)
+                case .ended: reveal(false)
+                }
+            }
+        }
+        #else
+        ZStack(alignment: .bottom) {
+            content
+            bar
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// 離れても少しの間は残す (通り過ぎるたびに出入りしないように)
+    private func reveal(_ now: Bool) {
+        if now {
+            hiding?.cancel()
+            hiding = nil
+            if !near { near = true }
+        } else if near, hiding == nil {
+            hiding = Task {
+                try? await Task.sleep(for: .seconds(0.6))
+                guard !Task.isCancelled else { return }
+                near = false
+                hiding = nil
+            }
+        }
+    }
+    #endif
+}
+
 private extension View {
+    #if os(macOS)
+    /// ツールバーを原文の地の色になじませ、題名は隠す (アプリの名前は Dock とメニューバーに出ている)
+    @ViewBuilder
+    func quietToolbar() -> some View {
+        if #available(macOS 15, *) {
+            toolbar(removing: .title)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            self
+        }
+    }
+    #endif
+
     @ViewBuilder
     func menuButtonStyle(glass: Bool) -> some View {
         if glass {
