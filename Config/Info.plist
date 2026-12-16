@@ -37,6 +37,16 @@
 	<string>public.app-category.productivity</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Built with PLaMo.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/kempei/yacool/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>ndTWXTvW8xO6LAj9fsnesQVWRhEaQvUcuWyXngN7UDE=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

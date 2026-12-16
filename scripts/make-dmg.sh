@@ -43,6 +43,7 @@ xcodebuild archive \
   -project Yacool.xcodeproj -scheme Yacool -configuration Release \
   -destination 'generic/platform=macOS' \
   -archivePath "${ARCHIVE}" -derivedDataPath "${ROOT}/.build/dd-release" \
+  -packageAuthorizationProvider netrc \
   -allowProvisioningUpdates -quiet
 
 if [[ "${SKIP_NOTARIZE}" == "1" ]]; then

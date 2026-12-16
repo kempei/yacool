@@ -9,7 +9,15 @@ struct LicensesView: View {
         var id: String { file }
     }
 
-    static let entries: [Entry] = [
+    static var entries: [Entry] {
+        #if os(macOS)
+        common + [Entry(title: "Sparkle", detail: "自動更新 (MIT License)", file: "Sparkle-LICENSE")]
+        #else
+        common
+        #endif
+    }
+
+    private static let common: [Entry] = [
         Entry(title: "PLaMo Community License（日本語）", detail: "翻訳モデル PLaMo 3 Translate", file: "PLaMo-Community-License-ja"),
         Entry(title: "PLaMo Community License (English)", detail: "翻訳モデル PLaMo 3 Translate", file: "PLaMo-Community-License-en"),
         Entry(title: "llama.cpp", detail: "推論エンジン (MIT License)", file: "llama.cpp-LICENSE"),

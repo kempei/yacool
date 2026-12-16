@@ -40,6 +40,7 @@ Yacool (以下「本アプリ」) は、原文と訳文を並べて翻訳する 
 | `huggingface.co` | 翻訳モデル (PLaMo 3 Translate) のダウンロード |
 | `api.platform.preferredai.jp` | PLaMo API での翻訳 (利用者が設定して同意したときだけ) |
 | `github.com` / `api.github.com` | Mac 版で、PDF の翻訳に使う PdfCraft を利用者が入れるときのダウンロード |
+| `github.com` (GitHub のダウンロード用サーバーを含む) | Mac 版で、アプリの新しい版があるかの確認 (1 日 1 回。設定で切れます) と、更新のダウンロード。文章や設定は送りません |
 
 ## お問い合わせ
 

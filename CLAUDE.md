@@ -8,7 +8,8 @@
 
 1. `project.yml` の `MARKETING_VERSION` を上げる。
 2. `scripts/make-dmg.sh` を実行する。公証の結果が出るまで数分から 20 分ほどかかるので、バックグラウンドで実行する。
-3. `gh release create v<版> .build/release/Yacool-<版>.dmg .build/release/Yacool-<版>.dmg.sha256` で GitHub の Releases に置く。説明には主な変更、インストール方法、ライセンス (PLaMo Community License、「Built with PLaMo」、モデルは DMG に含まれないこと) を書く。リリースの公開は外に出る操作なので、必ずユーザーに確かめてから行う。
+3. リリースの説明 (Markdown) を書き、`scripts/make-appcast.sh <説明のファイル>` で自動更新用の `.build/release/appcast.xml` を作る。できたファイルは書き換えない (署名が合わなくなる)。
+4. `gh release create v<版> .build/release/Yacool-<版>.dmg .build/release/Yacool-<版>.dmg.sha256 .build/release/appcast.xml` で GitHub の Releases に置く。説明には主な変更、インストール方法、ライセンス (PLaMo Community License、「Built with PLaMo」、モデルは DMG に含まれないこと) を書く。リリースの公開は外に出る操作なので、必ずユーザーに確かめてから行う。`appcast.xml` を付け忘れると、アプリが更新を確かめられなくなる (`releases/latest/download/appcast.xml` を読むため)。
 
 前提 (ユーザーが一度だけ用意済み。Claude は Apple ID やアプリ用パスワードを扱わない):
 
@@ -18,5 +19,7 @@
   ```sh
   xcrun notarytool store-credentials yaku-notary --apple-id <Apple ID> --team-id 3DMS3A7V3B
   ```
+
+- **更新用の秘密鍵**: 自動更新 (Sparkle) の署名に使う。この Mac のログインキーチェーンにある (サービス `https://sparkle-project.org`、アカウント `yacool`)。公開鍵は `project.yml` の `SUPublicEDKey`。中身を表示したり、リポジトリに入れたりしない。
 
 `SKIP_NOTARIZE=1 scripts/make-dmg.sh` は署名と公証をせずに DMG を作る (中身を確かめるため。配布には使わない)。iPhone 版は DMG では配れない (App Store / TestFlight)。

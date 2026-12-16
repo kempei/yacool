@@ -6,6 +6,7 @@ struct YacoolApp: App {
     #if os(macOS)
     /// ショートカットキーで前面のアプリの文章を翻訳する (アプリの起動中ずっと有効)
     @State private var quick: QuickTranslator
+    @State private var updater = AppUpdater()
     #endif
 
     init() {
@@ -29,6 +30,12 @@ struct YacoolApp: App {
         #if os(macOS)
         .defaultSize(width: 1000, height: 620)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if AppUpdater.isAvailable {
+                    Button("アップデートを確認…") { updater.check() }
+                        .disabled(!updater.canCheck)
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("ファイルを翻訳…") {
                     if let url = FileTranslation.chooseFile() { model.translateFile(url) }
@@ -58,6 +65,7 @@ struct YacoolApp: App {
             SettingsView()
                 .environment(model)
                 .environment(quick)
+                .environment(updater)
                 .frame(width: 560, height: 520)
         }
         #endif

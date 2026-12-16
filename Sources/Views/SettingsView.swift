@@ -211,6 +211,7 @@ private struct GeneralSettingsContent: View {
         #if os(macOS)
         QuickTranslateSettingsSection()
         PdfCraftSettingsSection()
+        UpdateSettingsSection()
         #endif
         Section {
             LabeledContent("推論エンジン", value: "llama.cpp")
@@ -474,6 +475,43 @@ struct GlossarySettingsView: View {
 }
 
 #if os(macOS)
+// MARK: - アップデート (Mac のみ)
+
+private struct UpdateSettingsSection: View {
+    @Environment(AppUpdater.self) private var updater
+
+    var body: some View {
+        @Bindable var updater = updater
+        Section {
+            LabeledContent("バージョン") {
+                HStack {
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                        .foregroundStyle(.secondary)
+                    Button("アップデートを確認…") { updater.check() }
+                        .disabled(!updater.canCheck)
+                }
+            }
+            Toggle("新しい版を自動で確認する", isOn: $updater.checksAutomatically)
+            Toggle("自動でダウンロードし、終了したときに入れ替える", isOn: $updater.installsAutomatically)
+                .disabled(!updater.checksAutomatically)
+        } header: {
+            Text("アップデート")
+        } footer: {
+            Text(footer)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(!AppUpdater.isAvailable)
+    }
+
+    private var footer: String {
+        guard AppUpdater.isAvailable else { return "開発中のビルドでは、アップデートを確認しません。" }
+        let text = "1 日 1 回、GitHub に新しい版があるかを確かめます。文章や設定は送りません。"
+        guard let date = updater.lastCheck else { return text }
+        return text + "最後に確認: \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
 // MARK: - クイック翻訳 (Mac のみ)
 
 private struct QuickTranslateSettingsSection: View {

@@ -9,8 +9,14 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "1"
+    # 自動更新 (Sparkle) はこの番号で新しい版かどうかを決めるので、版と同じにして必ず増えるようにする
+    CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     DEVELOPMENT_TEAM: 3DMS3A7V3B
+packages:
+  # Mac 版の自動更新
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
 targets:
   Yacool:
     type: application
@@ -21,6 +27,8 @@ targets:
     dependencies:
       - framework: Vendor/llama.xcframework
         embed: true
+      - package: Sparkle
+        destinationFilters: [macOS]
       # コントロールセンターの「クリップボードを翻訳」(iOS だけ)
       - target: YacoolControls
         destinationFilters: [iOS]
@@ -52,6 +60,14 @@ targets:
         NSHumanReadableCopyright: "Built with PLaMo."
         # 暗号化は HTTPS (OS の機能) だけなので、輸出規制の申告は不要
         ITSAppUsesNonExemptEncryption: false
+        # Mac 版の自動更新 (Sparkle)。最新のリリースに付けた appcast.xml を読む
+        SUFeedURL: https://github.com/kempei/yacool/releases/latest/download/appcast.xml
+        # 更新の署名を確かめる公開鍵。秘密鍵は開発者の Mac のキーチェーンにある (アカウント名 yacool)
+        SUPublicEDKey: ndTWXTvW8xO6LAj9fsnesQVWRhEaQvUcuWyXngN7UDE=
+        # 更新を知らせる appcast.xml にも署名を求め、中身は展開する前に確かめる
+        SURequireSignedFeed: true
+        SUVerifyUpdateBeforeExtraction: true
+        SUEnableAutomaticChecks: true
         # ショートカットやコントロールから開くための yaku:// の URL
         CFBundleURLTypes:
           - CFBundleURLName: com.iga-network.yaku
