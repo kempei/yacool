@@ -95,6 +95,29 @@ struct PlamoAPIUnitTests {
         #expect(result.lines[2].contains("<i2>") && result.lines[2].contains("</i2>"))
     }
 
+    /// 訳し直しは送らず、変わった行だけを送る (使用量で確かめる)
+    @Test(.enabled(if: PlamoAPILiveTests.available))
+    func chargesOnlyForNewLines() async throws {
+        let events = UsageBox()
+        let engine = APITranslator(client: PlamoAPIClient(apiKey: Self.apiKey ?? "", model: .trial), onUsage: { events.append($0) })
+        func translate(_ text: String) async throws -> [String] {
+            try await engine.translate(
+                TranslationRequest(text: text, source: "en", target: "ja", formality: nil, glossary: [])) { _ in }
+                .text.components(separatedBy: "\n")
+        }
+        let body = "The lodge sits at the foot of the mountain.\n\nBreakfast is served from 7:00 AM in the main hall."
+        let first = try await translate(body + "\n\nIt is sunny today.")
+        #expect(events.all.count == 1)
+        #expect(try await translate(body + "\n\nIt is sunny today.") == first)
+        #expect(events.all.count == 1)
+        let changed = try await translate(body + "\n\nIt is raining today.")
+        #expect(changed.dropLast() == first.dropLast())
+        #expect(changed.last != first.last)
+        #expect(events.all.count == 2)
+        #expect(events.all.last?.inputCharacters == "It is raining today.".count)
+        print("[api reuse] \(events.all.map { $0.usage?.inputTokens ?? -1 }) \(changed)")
+    }
+
     @Test(.enabled(if: PlamoAPILiveTests.available))
     func rejectsWrongKey() async throws {
         let wrong = APITranslator(client: PlamoAPIClient(apiKey: "invalid-key", model: .trial))
