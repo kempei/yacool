@@ -84,6 +84,12 @@ final class QuickTranslator {
     @ObservationIgnored private var mouseMonitors: [Any] = []
     /// 操作の行のメニューを開いている間は、マウスが離れても行をしまわない
     @ObservationIgnored private var menuOpen = false
+    /// メニューを開いている (選択した文字の右クリックメニューも含む)
+    @ObservationIgnored private var tracksMenu = false
+    /// 外側をクリックして閉じたときに訳していた文章と、閉じた時刻
+    @ObservationIgnored private var dismissed: (screen: ScreenText, pid: pid_t, at: ContinuousClock.Instant)?
+    /// 読み取っているアプリ
+    @ObservationIgnored private var readingPID: pid_t?
     /// パネルのウインドウを置いた場所。手で動かすとウインドウだけがここからずれる
     private(set) var canvas: CGRect = .zero
     /// 手で動かすか大きさを変えたら、閉じるまでその場所に置く
@@ -262,7 +268,7 @@ final class QuickTranslator {
     private func beginCapture(app: NSRunningApplication?) {
         task?.cancel()
         generation += 1
-        document?.cancel()
+        document?.close()
         document = nil
         isCapture = true
         neededPermission = nil
@@ -315,8 +321,11 @@ final class QuickTranslator {
         task?.cancel()
         generation += 1
         let current = generation
+        // 閉じてすぐに押し直したのかを見分ける (出したまま押したときは、いつも読み直す)
+        let dismissed = dismissed
+        self.dismissed = nil
         neededPermission = nil
-        document?.cancel()
+        document?.close()
         document = nil
 
         guard ScreenTextReader.isTrusted else {
@@ -335,6 +344,7 @@ final class QuickTranslator {
         screenText = nil
         sourceText = ""
         let pid = app.processIdentifier
+        readingPID = pid
         let bundleID = app.bundleIdentifier
         let name = app.localizedName ?? "アプリ"
         task = Task { [weak self] in
@@ -350,13 +360,25 @@ final class QuickTranslator {
                 if case ScreenTextError.notTrusted = error { self.neededPermission = .accessibility }
                 self.phase = .failed(error.localizedDescription)
             case .success(let screen):
-                self.translate(screen)
+                if let dismissed, dismissed.pid == pid,
+                   Self.restores(dismissed.screen, insteadOf: screen, after: ContinuousClock.now - dismissed.at) {
+                    self.translate(dismissed.screen)
+                } else {
+                    self.translate(screen)
+                }
             }
         }
     }
 
+    /// 外側をクリックして閉じると、相手のアプリの選択も外れることがある。
+    /// すぐに押し直したら、ページ全体ではなく、さっき選んでいた文章をもう一度見せる
+    static func restores(_ closed: ScreenText, insteadOf screen: ScreenText, after elapsed: Duration) -> Bool {
+        closed.source == .selection && screen.source != .selection
+            && closed.windowTitle == screen.windowTitle && elapsed < .seconds(10)
+    }
+
     private func translate(_ screen: ScreenText) {
-        document?.cancel()
+        document?.close()
         document = nil
         screenText = screen
         let text = screen.text
@@ -417,7 +439,7 @@ final class QuickTranslator {
         effects.finishScan()
         stopTrackingMouse()
         guard isPresented else {
-            document?.cancel()
+            document?.close()
             return
         }
         isPresented = false
@@ -437,7 +459,7 @@ final class QuickTranslator {
             guard presentation == current else { return }
             panel?.orderOut(nil)
             // 消えていく間に訳文が原文に戻って見えないように、翻訳は消えてから止める
-            document?.cancel()
+            document?.close()
             isRaised = false
             isShrinking = false
             hideRows()
@@ -628,6 +650,17 @@ final class QuickTranslator {
         panel?.setFrame(canvas, display: true)
     }
 
+    /// パネルの外をクリックしたら閉じる (クリックはそのまま相手のアプリに届く)
+    private func clickedOutside() {
+        guard isPresented, panelShown, dragStart == nil, !tracksMenu, !picker.isActive,
+              // 許可の案内は、システム設定を操作している間も見えるように残す
+              neededPermission == nil,
+              QuickPanelLayout.edge(at: NSEvent.mouseLocation, text: textFrame, header: showsHeader, footer: showsFooter) == nil
+        else { return }
+        if !isCapture, let screenText, let readingPID { dismissed = (screenText, readingPID, .now) }
+        closePanel()
+    }
+
     /// パネルの外 (透明な余白) ではクリックを後ろのアプリに通し、端に寄ったら行を広げる
     private func trackMouse() {
         stopTrackingMouse()
@@ -637,6 +670,17 @@ final class QuickTranslator {
         }) { mouseMonitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.mouseMoved() }
+            return event
+        }) { mouseMonitors.append(monitor) }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.clickedOutside() }
+        }) { mouseMonitors.append(monitor) }
+        // Yacool のほかのウインドウをクリックしたとき
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, event.window !== self.panel { self.clickedOutside() }
+            }
             return event
         }) { mouseMonitors.append(monitor) }
         // VoiceOver ではマウスを寄せられないので、はじめから全部出す
@@ -716,9 +760,13 @@ final class QuickTranslator {
         let hosting = NSHostingView(rootView: QuickTranslateView().environment(self))
         hosting.sizingOptions = []
         panel.contentView = hosting
-        observe(NSMenu.didBeginTrackingNotification) { $0.menuOpen = $0.showsFooter }
+        observe(NSMenu.didBeginTrackingNotification) { quick in
+            quick.menuOpen = quick.showsFooter
+            quick.tracksMenu = true
+        }
         observe(NSMenu.didEndTrackingNotification) { quick in
             quick.menuOpen = false
+            quick.tracksMenu = false
             quick.mouseMoved()
         }
         self.panel = panel

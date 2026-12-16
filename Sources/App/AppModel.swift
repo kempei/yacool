@@ -93,6 +93,8 @@ final class AppModel {
         if given, textEngine == .api { retranslate() }
     }
     private var apiTranslator: APITranslator?
+    /// API の訳文。キーやモデルを変えても残し、メイン画面・クイック翻訳・ファイルの翻訳で使い回す
+    private let apiCache = TranslationCache()
     /// API の使用量と料金の目安
     let apiUsage = PlamoUsageLedger()
 
@@ -177,7 +179,7 @@ final class AppModel {
                 hasAPIKey = false
                 throw PlamoAPIError.missingKey
             }
-            let created = APITranslator(client: PlamoAPIClient(apiKey: key, model: apiModel), onUsage: usageRecorder)
+            let created = APITranslator(client: PlamoAPIClient(apiKey: key, model: apiModel), cache: apiCache, onUsage: usageRecorder)
             apiTranslator = created
             return created
         }

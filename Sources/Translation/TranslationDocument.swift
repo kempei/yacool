@@ -261,6 +261,17 @@ final class TranslationDocument {
         }
     }
 
+    /// 翻訳をやめる。API にもう送った区画だけは、裏で最後まで受け取って覚えておく
+    /// (途中で切っても料金はかかるので、同じ文章を訳し直すときに使えるようにする)
+    func close() {
+        guard lazy else {
+            cancel()
+            return
+        }
+        cancelled = true
+        worker = nil
+    }
+
     /// 次に訳す区画。表示している区画を優先し、lazy なら表示の少し先までに限る
     func nextChunk() -> Int? {
         guard !cancelled, errorMessage == nil else { return nil }
