@@ -104,6 +104,7 @@ struct QuickTranslateView: View {
                 .background { mover }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .meltingEdges()
         .scrollIndicators(quick.pointerInside ? .automatic : .hidden)
         .frame(height: quick.cardHeight)
         .mask {

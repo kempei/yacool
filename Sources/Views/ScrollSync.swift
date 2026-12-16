@@ -349,8 +349,13 @@ private struct SyncedChunkView: View {
 
     private var space: String { "chunk-\(index)" }
 
-    @ViewBuilder
     private func rowView(_ row: TranslationDocument.Row) -> some View {
+        text(row)
+            .textSelection(.enabled)
+            .meltsAtEdges { text(row) }
+    }
+
+    private func text(_ row: TranslationDocument.Row) -> some View {
         Group {
             if let rich = row.rich, !rich.characters.isEmpty {
                 Text(rich)
@@ -360,7 +365,6 @@ private struct SyncedChunkView: View {
                     .font(.system(size: 20))
             }
         }
-        .textSelection(.enabled)
         .foregroundStyle(row.translated ? .primary : .tertiary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

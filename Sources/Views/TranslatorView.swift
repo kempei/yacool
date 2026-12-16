@@ -464,6 +464,7 @@ struct TranslatorView: View {
                         .onUserScroll(translationScrollBegan)
                     }
                 }
+                .meltingEdges()
                 .safeAreaInset(edge: .top, spacing: 0) { messages }
             } leading: {
                 if let document = model.document {

@@ -50,9 +50,18 @@ struct TranslationDocumentView: View {
                         .textSelection(.enabled)
                 }
             }
+            .meltsAtEdges {
+                // 訳文を順に出している間は、写しと見た目がずれるのでぼかさない
+                if !reveals || !translated || document.results[index].status == .done { plain }
+            }
             // ガラスの上では後ろの色に紛れるので、少し濃くする
             .foregroundStyle(.primary.opacity(translated ? 1 : reveals ? 0.42 : 0.26))
             .accessibilityHint(translated ? "" : "まだ翻訳していない原文")
+        }
+
+        private var plain: Text {
+            document.displayRich(index).map { Text($0) }
+                ?? Text(document.displayText(index)).font(.system(size: fontSize))
         }
     }
 }
