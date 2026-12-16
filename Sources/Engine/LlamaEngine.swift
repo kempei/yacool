@@ -32,19 +32,28 @@ actor LlamaEngine {
     let contextTokens: Int
     let modelPath: String
 
-    private static let backendOnce: Void = { llama_backend_init() }()
+    private static let backendOnce: Void = {
+        llama_backend_init()
+        // 先に Metal まで初期化させてから登録する (下の説明のとおり、登録の順番に意味がある)
+        _ = ggml_backend_dev_count()
+        exitWithoutCleanup()
+    }()
 
     /// モデルを持ったまま終了すると、ggml の Metal の後片付け (C++ の静的なデストラクタ) が abort して
     /// 「予期しない理由で終了しました」と出る。メモリは OS が回収するので、その手前でプロセスを終える。
-    /// 後から登録したものほど先に呼ばれるため、ggml が Metal を初期化した後 (読み込みの後) に登録する
-    private static let exitOnce: Void = {
+    /// 後から登録したものほど先に呼ばれるため、ggml が Metal を初期化した後に登録する。
+    /// 読み込みの途中で終了 (ログアウトなど) しても効くように、読み込みを始める前に済ませておく
+    private static func exitWithoutCleanup() {
         #if os(macOS)
         atexit {
             fflush(nil)
             _exit(0)
         }
         #endif
-    }()
+    }
+
+    /// 読み込みの中で新しく登録された後片付けよりも先に呼ばれるように、読み込んだ後にもう一度登録する
+    private static let exitOnce: Void = exitWithoutCleanup()
 
     init(modelPath: String, contextTokens: Int) throws {
         _ = Self.backendOnce
