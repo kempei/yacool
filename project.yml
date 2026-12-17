@@ -1,5 +1,7 @@
 name: Yacool
 options:
+  # 画面の文は日本語だけなので、macOS / iOS / Sparkle が出す文も日本語にそろえる
+  developmentLanguage: ja
   bundleIdPrefix: com.iga-network
   deploymentTarget:
     iOS: "17.0"
@@ -8,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.5.0"
+    MARKETING_VERSION: "0.5.1"
     # 自動更新 (Sparkle) はこの番号で新しい版かどうかを決めるので、版と同じにして必ず増えるようにする
     CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     DEVELOPMENT_TEAM: 3DMS3A7V3B
