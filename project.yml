@@ -37,6 +37,9 @@ targets:
       # 共有メニューの「Yacool で翻訳」(iOS だけ。PLaMo API で訳す)
       - target: YacoolShare
         destinationFilters: [iOS]
+      # 文章を選んだときのメニューの「翻訳」(iOS 18.4 以降。PLaMo API で訳す)
+      - target: YacoolTranslate
+        destinationFilters: [iOS]
     entitlements:
       path: Config/Yacool.entitlements
       properties:
@@ -71,6 +74,9 @@ targets:
         SUVerifyUpdateBeforeExtraction: true
         SUEnableAutomaticChecks: true
         # ショートカットやコントロールから開くための yaku:// の URL
+        # 選択メニューの「翻訳」の拡張が PLaMo API に送るため、ネットワークを使う。
+        # 拡張ではなくアプリの Info.plist に置く (拡張の Info.plist に置いても通信は止められた)
+        com.apple.developer.translation-ui-provider.network-access: true
         CFBundleURLTypes:
           - CFBundleURLName: com.iga-network.yaku
             CFBundleURLSchemes: [yaku]
@@ -113,6 +119,7 @@ targets:
     supportedDestinations: [iOS]
     sources:
       - path: Extensions/Share
+      - path: Extensions/Common
       # PLaMo API で訳すのに要るものだけ
       - path: Sources/App/APIKeyStore.swift
       - path: Sources/Translation/PlamoAPI.swift
@@ -138,6 +145,39 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.iga-network.yaku.share
         PRODUCT_NAME: YacoolShare
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Config/YacoolShare.entitlements
+        SWIFT_STRICT_CONCURRENCY: complete
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+  YacoolTranslate:
+    # 文章を選んだときのメニューの「翻訳」を受け持つ (設定 → アプリ → デフォルトのApp → 翻訳 で Yacool を選ぶ)
+    type: extensionkit-extension
+    supportedDestinations: [iOS]
+    deploymentTarget: "18.4"
+    sources:
+      - path: Extensions/Translate
+      - path: Extensions/Common
+      # PLaMo API で訳すのに要るものだけ
+      - path: Sources/App/APIKeyStore.swift
+      - path: Sources/Translation/PlamoAPI.swift
+      - path: Sources/Translation/PlamoUsage.swift
+      - path: Sources/Translation/PFML3.swift
+      - path: Sources/Translation/TextSanitizer.swift
+      - path: Sources/Translation/Languages.swift
+      - path: Sources/Views/APIConsentView.swift
+    info:
+      path: Config/Translate-Info.plist
+      properties:
+        CFBundleDisplayName: Yacool
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.public.translation-ui-provider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iga-network.yaku.translate
+        PRODUCT_NAME: YacoolTranslate
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Config/YacoolShare.entitlements
         SWIFT_STRICT_CONCURRENCY: complete

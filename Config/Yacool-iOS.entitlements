@@ -6,5 +6,8 @@
 	<array>
 		<string>$(AppIdentifierPrefix)com.iga-network.yaku.shared</string>
 	</array>
+	<!-- 文章を選んだときのメニューの「翻訳」を受け持つ (デフォルトの翻訳アプリ) -->
+	<key>com.apple.developer.translation-app</key>
+	<true/>
 </dict>
 </plist>

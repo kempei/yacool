@@ -18,7 +18,7 @@ Yacool (以下「本アプリ」) は、原文と訳文を並べて翻訳する 
 
 - 送った文章の扱いは、Preferred Networks, Inc. の [PLaMo API の利用規約とプライバシーポリシー](https://plamo.preferredai.jp/api) に従います。
 - 開発者は、送った文章を受け取りも保存もしません。
-- iPhone の共有メニューの「Yacool で翻訳」は、常に PLaMo API で翻訳します (送信の前に同意を確かめます)。
+- iPhone の共有メニューの「Yacool で翻訳」と、Yacool を翻訳アプリに選んだときの選択メニューの「翻訳」は、常に PLaMo API で翻訳します (送信の前に同意を確かめます)。
 
 ## 端末に保存するもの
 
