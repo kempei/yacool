@@ -16,6 +16,7 @@ struct TranslatorView: View {
     @Namespace private var glassSpace
     /// PLaMo API に切り替える前の同意
     @State private var consentRequest: APIConsentRequest?
+    @AppStorage(GlassStyle.defaultsKey) private var glassStyle = GlassStyle.color
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
     /// 幅に余裕があれば「ファイルを翻訳」を文字でも出す
@@ -66,7 +67,7 @@ struct TranslatorView: View {
                 }
             }
         }
-        .background(TranslationSlab.canvas(dark: colorScheme == .dark).ignoresSafeArea())
+        .background { TranslatorCanvas().ignoresSafeArea() }
         .apiConsentSheet($consentRequest) { model.setAPIConsent(true) }
         .onAppear {
             // 前回 API を使っていて、まだ同意していないとき (同意画面を入れる前の版から更新した場合)
@@ -265,13 +266,13 @@ struct TranslatorView: View {
                 Group {
                     if collapsed {
                         collapsedSourceBar
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .glassEffect(glassStyle.bar(dark: colorScheme == .dark).interactive(), in: .capsule)
                             .glassEffectID("topBar", in: glassSpace)
                     } else {
                         LanguageBar(glass: true)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 4)
-                            .glassEffect(.regular, in: .capsule)
+                            .glassEffect(glassStyle.bar(dark: colorScheme == .dark), in: .capsule)
                             .glassEffectID("topBar", in: glassSpace)
                     }
                 }
@@ -688,6 +689,14 @@ private struct EdgeRevealed<Content: View, Bar: View>: View {
         }
     }
     #endif
+}
+
+@available(iOS 26, macOS 26, *)
+private extension GlassStyle {
+    /// 言語の行のガラス。(下のボタンの列は文章の上に重なるので、透明にすると読めない。いつも曇らせておく)
+    func bar(dark: Bool) -> Glass {
+        self == .clear ? .clear.tint(dark ? .black.opacity(0.4) : .white.opacity(0.4)) : .regular
+    }
 }
 
 private extension View {

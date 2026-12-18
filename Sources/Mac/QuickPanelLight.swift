@@ -12,11 +12,39 @@ struct QuickPanelGlass: View {
     /// 読み取り・翻訳の途中。縁を光が回る
     let active: Bool
     let tint: QuickPanelTint
+    let style: GlassStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        switch style {
+        case .color: colored(shape)
+        case .clear: flat(shape)
+        }
+    }
+
+    /// 全体が同じ濃さで曇る、色の付かない平たいガラス。翻訳中だけ縁を光が回る
+    private func flat(_ shape: RoundedRectangle) -> some View {
+        // ダークでは、後ろが明るくても文字を読めるように暗さを足す。
+        // ライトではガラスだけで十分に明るいので何も足さない (塗りはマウスを受けるため)
+        let wash = colorScheme == .dark ? Color.black.opacity(0.34) : .white.opacity(0.02)
+        return ZStack {
+            // ガラスを薄めて後ろをそのまま見せると、後ろの文字が訳文と混ざって読みにくい。色だけを透けさせる
+            if #available(macOS 26.0, *) {
+                shape.fill(wash).glassEffect(.clear, in: shape)
+            } else {
+                QuickPanelFrost(flat: true)
+                shape.fill(wash)
+            }
+            FlatGlassRim(radius: Self.radius)
+            QuickPanelGlint(active: active && !reduceMotion, tint: tint, resting: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func colored(_ shape: RoundedRectangle) -> some View {
         ZStack {
             base(shape)
             QuickPanelFrost()
@@ -73,12 +101,15 @@ private extension EdgeInsets {
 
 /// 文字の下の曇りガラス。縁では消えていて、内側ほど濃い
 private struct QuickPanelFrost: NSViewRepresentable {
+    /// 縁まで同じ濃さで曇らせる
+    var flat = false
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .popover
+        view.material = flat ? .hudWindow : .popover
         view.blendingMode = .behindWindow
         view.state = .active
-        view.maskImage = Self.mask
+        view.maskImage = flat ? Self.flatMask : Self.mask
         return view
     }
 
@@ -87,26 +118,34 @@ private struct QuickPanelFrost: NSViewRepresentable {
     static let edge = EdgeMask(radius: QuickPanelGlass.radius, feather: QuickPanelGlass.feather)
 
     /// 角の丸い四角の縁から内側へ濃くなる、伸び縮みできる画像
-    static let mask: NSImage = {
-        let image = NSImage(cgImage: edge.image { inside in
-            let t = min(1, inside / QuickPanelGlass.feather)
-            return t * t * (3 - 2 * t)
-        }, size: NSSize(width: edge.side, height: edge.side))
+    static let mask = stretchable { inside in
+        let t = min(1, inside / QuickPanelGlass.feather)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// 角の丸い四角の中をすべて塗った画像
+    static let flatMask = stretchable { min(1, $0 * EdgeMask.scale) }
+
+    private static func stretchable(_ opacity: (CGFloat) -> CGFloat) -> NSImage {
+        let image = NSImage(cgImage: edge.image(opacity), size: NSSize(width: edge.side, height: edge.side))
         image.capInsets = NSEdgeInsets(top: edge.cap, left: edge.cap, bottom: edge.cap, right: edge.cap)
         image.resizingMode = .stretch
         return image
-    }()
+    }
 }
 
 /// 縁にたまる虹色と、そこを回る照り返し
 private struct QuickPanelGlint: NSViewRepresentable {
     let active: Bool
     let tint: QuickPanelTint
+    /// 落ち着いているときの色の濃さ
+    var resting: Float = 0.75
 
     func makeNSView(context: Context) -> GlintView { GlintView() }
 
     func updateNSView(_ view: GlintView, context: Context) {
         view.tint = tint
+        view.glint.setOpacity(resting: resting, active: resting == 0 ? 0.35 : 0.95)
         view.glint.active = active
     }
 

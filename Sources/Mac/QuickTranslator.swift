@@ -264,6 +264,16 @@ final class QuickTranslator {
         show(from: nil)
     }
 
+    #if DEBUG
+    /// 画面を撮るため、アプリを読み取らずに、渡した文章の訳文をパネルに出す
+    func showDemo(_ text: String, at rect: CGRect) {
+        beginCapture(app: nil)
+        translate(ScreenText(text: text, source: .capture, appName: "見本"))
+        presentation += 1
+        show(from: rect)
+    }
+    #endif
+
     /// 前の翻訳を片付けて、囲んだ範囲の読み取りに切り替える
     private func beginCapture(app: NSRunningApplication?) {
         task?.cancel()

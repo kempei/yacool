@@ -4,20 +4,62 @@ import SwiftUI
 /// 色はアプリのアイコンと同じ、原文の青から訳文の桃色への移ろい
 struct TranslationSlab: View {
     static let radius: CGFloat = 26
+    #if os(iOS)
+    private static let flatWash = 0.02
+    #else
+    private static let flatWash = 0.16
+    #endif
     /// 翻訳中。縁を光が回る
     let active: Bool
+    @AppStorage(GlassStyle.defaultsKey) private var style = GlassStyle.color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         let dark = colorScheme == .dark
+        Group {
+            switch style {
+            case .color: colored(shape, dark: dark)
+            case .clear: flat(shape, dark: dark)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 後ろの地が透ける、色の付かない平たいガラス。翻訳中だけ縁を光が回る
+    private func flat(_ shape: RoundedRectangle, dark: Bool) -> some View {
+        Group {
+            let wash = Color.white.opacity(reduceTransparency ? (dark ? 0.06 : 0.9) : (dark ? 0.06 : Self.flatWash))
+            #if os(iOS)
+            if #available(iOS 26, *), !reduceTransparency {
+                // 縁で後ろの色が曲がって見える
+                shape.fill(wash).glassEffect(.clear, in: shape)
+                    // ライトのガラスは白く濁る。後ろは文字のない地なので、大きく薄めてよい
+                    .opacity(dark ? 1 : 0.6)
+            } else {
+                shape.fill(wash)
+            }
+            #else
+            // Mac では地がすでにウインドウの後ろをぼかしたガラスなので、明るさだけを重ねる
+            shape.fill(wash)
+            #endif
+        }
+            .overlay {
+                SlabGlint(active: active && !reduceMotion, resting: 0, moving: dark ? 0.35 : 0.5)
+            }
+            .overlay { FlatGlassRim(radius: Self.radius) }
+    }
+
+    private func colored(_ shape: RoundedRectangle, dark: Bool) -> some View {
         shape
             .fill(dark ? Color(red: 0.085, green: 0.095, blue: 0.145) : Color(red: 0.988, green: 0.988, blue: 1))
             // 影は台の形だけから作る (中の文章が動いても描き直さない)
             .shadow(color: Self.violet.opacity(dark ? 0.3 : 0.2), radius: 12, y: 3)
             .overlay {
-                SlabGlint(active: active && !reduceMotion, dark: dark)
+                SlabGlint(active: active && !reduceMotion, resting: dark ? 0.5 : 0.62, moving: dark ? 0.85 : 1)
             }
             .overlay {
                 // 上から当たる光
@@ -27,8 +69,6 @@ struct TranslationSlab: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1)
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     static let violet = Color(cgColor: colors[2])
@@ -65,12 +105,14 @@ struct TranslationSlab: View {
 #if os(macOS)
 private struct SlabGlint: NSViewRepresentable {
     let active: Bool
-    let dark: Bool
+    /// 縁の色の濃さ (落ち着いているときと、翻訳中)
+    let resting: Float
+    let moving: Float
 
     func makeNSView(context: Context) -> GlintView { GlintView() }
 
     func updateNSView(_ view: GlintView, context: Context) {
-        view.glint.setOpacity(resting: dark ? 0.5 : 0.62, active: dark ? 0.85 : 1)
+        view.glint.setOpacity(resting: resting, active: moving)
         view.glint.active = active
     }
 
@@ -97,12 +139,14 @@ private struct SlabGlint: NSViewRepresentable {
 #else
 private struct SlabGlint: UIViewRepresentable {
     let active: Bool
-    let dark: Bool
+    /// 縁の色の濃さ (落ち着いているときと、翻訳中)
+    let resting: Float
+    let moving: Float
 
     func makeUIView(context: Context) -> GlintView { GlintView() }
 
     func updateUIView(_ view: GlintView, context: Context) {
-        view.glint.setOpacity(resting: dark ? 0.5 : 0.62, active: dark ? 0.85 : 1)
+        view.glint.setOpacity(resting: resting, active: moving)
         view.glint.active = active
     }
 

@@ -74,6 +74,9 @@ struct YacoolApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    #if os(macOS) && DEBUG
+    @Environment(QuickTranslator.self) private var quick
+    #endif
 
     var body: some View {
         Group {
@@ -91,6 +94,17 @@ struct RootView: View {
                let text = try? String(contentsOfFile: path, encoding: .utf8) {
                 model.translateExternal(text)
             }
+            #if os(macOS)
+            if UserDefaults.standard.bool(forKey: "YacoolDemoDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            // クイック翻訳の画面を撮る用: `-YacoolDemoQuickTextFile <path>` で、その文章の訳文をパネルに出す
+            if let path = UserDefaults.standard.string(forKey: "YacoolDemoQuickTextFile"),
+               let text = try? String(contentsOfFile: path, encoding: .utf8) {
+                Task {
+                    try? await Task.sleep(for: .seconds(6))
+                    quick.showDemo(text, at: CGRect(x: 200, y: 640, width: 100, height: 40))
+                }
+            }
+            #endif
             #endif
         }
         .onOpenURL { model.handle($0) }

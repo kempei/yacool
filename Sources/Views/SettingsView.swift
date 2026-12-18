@@ -208,6 +208,7 @@ private struct GeneralSettingsContent: View {
         } header: {
             Text("翻訳")
         }
+        GlassStyleSettingsSection()
         #if os(macOS)
         QuickTranslateSettingsSection()
         PdfCraftSettingsSection()

@@ -6,6 +6,7 @@ import SwiftUI
 struct QuickTranslateView: View {
     @Environment(QuickTranslator.self) private var quick
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(GlassStyle.defaultsKey) private var glassStyle = GlassStyle.color
     @State private var showOriginal = false
     @State private var copied = false
 
@@ -24,7 +25,7 @@ struct QuickTranslateView: View {
             text
             if quick.showsFooter { footer.transition(.opacity) }
         }
-        .background { QuickPanelGlass(active: active, tint: quick.tint) }
+        .background { QuickPanelGlass(active: active, tint: quick.tint, style: glassStyle) }
         .clipShape(shape)
         .background { QuickPanelShadow(raised: quick.isRaised).padding(-QuickPanelLayout.margin) }
         .overlay {
