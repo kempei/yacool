@@ -24,11 +24,19 @@ struct TranslationSlab: View {
         .accessibilityHidden(true)
     }
 
-    /// 後ろの地が透ける、色の付かない平たいガラス。翻訳中だけ縁を光が回る
+    /// 色の付かない平たいガラス。翻訳中だけ縁を光が回る
     private func flat(_ shape: RoundedRectangle, dark: Bool) -> some View {
+        #if os(macOS)
+        // 地が一色で、システムのガラスでは曲がって見えるものがない。縁の丸みと光を自分で描く
+        GlassPane(dark: dark)
+            .overlay {
+                SlabGlint(active: active && !reduceMotion, resting: 0, moving: dark ? 0.35 : 0.5)
+                    .clipShape(GlassPane.shape)
+            }
+        #else
         Group {
             let wash = Color.white.opacity(reduceTransparency ? (dark ? 0.06 : 0.9) : (dark ? 0.06 : 0.02))
-            if #available(iOS 26, macOS 26, *), !reduceTransparency {
+            if #available(iOS 26, *), !reduceTransparency {
                 // 縁で後ろの色が曲がって見える
                 shape.fill(wash).glassEffect(.clear, in: shape)
                     // ライトのガラスは白く濁る。後ろは文字のない地なので、大きく薄めてよい
@@ -37,10 +45,11 @@ struct TranslationSlab: View {
                 shape.fill(wash)
             }
         }
-            .overlay {
-                SlabGlint(active: active && !reduceMotion, resting: 0, moving: dark ? 0.35 : 0.5)
-            }
-            .overlay { FlatGlassRim(radius: Self.radius) }
+        .overlay {
+            SlabGlint(active: active && !reduceMotion, resting: 0, moving: dark ? 0.35 : 0.5)
+        }
+        .overlay { FlatGlassRim(radius: Self.radius) }
+        #endif
     }
 
     private func colored(_ shape: RoundedRectangle, dark: Bool) -> some View {

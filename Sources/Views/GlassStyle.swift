@@ -84,20 +84,26 @@ struct TranslatorCanvas: View {
 
     var body: some View {
         let dark = colorScheme == .dark
+        #if os(iOS)
         if style == .clear, !reduceTransparency {
-            // iPhone ではアプリの後ろが見えないので、ぼかした壁紙のような色を敷いて、ガラスに透けさせる。Mac も同じ色にする
+            // アプリの後ろは見えないので、ぼかした壁紙のような色を敷いて、ガラスに透けさせる
             BlurredWallpaper(dark: dark)
         } else {
             TranslationSlab.canvas(dark: dark)
         }
+        #else
+        // Mac ではどちらのガラスでも地は同じ。訳文の台だけが変わる
+        TranslationSlab.canvas(dark: dark)
+        #endif
     }
 }
 
+#if os(iOS)
 /// アイコンの色のにじみを散らした、ぼかした壁紙のような地
 private struct BlurredWallpaper: View {
     let dark: Bool
 
-    /// iPhone の画面の大きさで描いて引き伸ばす。横長の Mac のウインドウでも、色の混ざり方が iPhone と同じになる
+    /// iPhone の画面の大きさで描いて引き伸ばす。横長の画面でも、色の混ざり方が同じになる
     private static let size = CGSize(width: 390, height: 844)
 
     /// 色と、画面に対する中心と半径 (半径は幅に対する割合)
@@ -126,3 +132,66 @@ private struct BlurredWallpaper: View {
         .accessibilityHidden(true)
     }
 }
+#endif
+
+#if os(macOS)
+/// 一色の地に置くガラスの板。iPhone のホーム画面でフォルダを開いたときのガラスの縁をなぞる。
+/// - 上下の辺と角は、細く鋭い白い線で光る
+/// - 左右の辺は光が弱まり、外側に暗い線が出る
+/// - 縁のすぐ内側は、丸みに沿って明るさがなだらかに変わる
+struct GlassPane: View {
+    static let radius: CGFloat = 38
+    static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    let dark: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let corner = min(0.5, Self.radius * 1.5 / max(1, proxy.size.height))
+            ZStack {
+                // 白い線が光って見えるよう、ライトでは地より少し沈んだ色にする
+                Self.shape
+                    .fill(LinearGradient(colors: body(of: dark), startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(dark ? 0.4 : 0.13), radius: 14, y: 5)
+                // 縁の丸み。上下は光を集めて明るく、左右は影になる
+                ZStack {
+                    Self.shape.stroke(sides(.black.opacity(dark ? 0.35 : 0.11), corner: corner), lineWidth: 8).blur(radius: 5)
+                    Self.shape.stroke(ends(.white.opacity(dark ? 0.34 : 1), side: 0, corner: corner), lineWidth: 14).blur(radius: 6)
+                }
+                .clipShape(Self.shape)
+                // 外側の暗い線
+                Self.shape.inset(by: -0.5)
+                    .stroke(sides(.black.opacity(dark ? 0.9 : 0.42), rest: dark ? 0.5 : 0.28, corner: corner), lineWidth: 1)
+                // 鋭い照り返し
+                Self.shape.strokeBorder(ends(.white.opacity(dark ? 0.9 : 1), side: dark ? 0.22 : 0.6, corner: corner), lineWidth: 1.5)
+            }
+        }
+    }
+
+    private func body(of dark: Bool) -> [Color] {
+        dark
+            ? [Color(red: 0.20, green: 0.21, blue: 0.25), Color(red: 0.16, green: 0.17, blue: 0.21)]
+            : [Color(red: 0.915, green: 0.925, blue: 0.945), Color(red: 0.935, green: 0.943, blue: 0.96)]
+    }
+
+    /// 上下の辺で濃く、左右の辺では side 倍に弱まる
+    private func ends(_ color: Color, side: Double, corner: CGFloat) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: color, location: 0), .init(color: color.opacity(0.9), location: corner * 0.35),
+                .init(color: color.opacity(side), location: corner), .init(color: color.opacity(side), location: 1 - corner),
+                .init(color: color.opacity(0.9), location: 1 - corner * 0.35), .init(color: color, location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom)
+    }
+
+    /// 左右の辺で濃く、上下の辺では rest 倍に弱まる
+    private func sides(_ color: Color, rest: Double = 0, corner: CGFloat) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: color.opacity(rest), location: 0), .init(color: color, location: corner),
+                .init(color: color, location: 1 - corner), .init(color: color.opacity(rest), location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom)
+    }
+}
+#endif

@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.5.3"
+    MARKETING_VERSION: "0.5.4"
     # 自動更新 (Sparkle) はこの番号で新しい版かどうかを決めるので、版と同じにして必ず増えるようにする
     CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     DEVELOPMENT_TEAM: 3DMS3A7V3B
