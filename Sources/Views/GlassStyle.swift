@@ -39,7 +39,7 @@ struct GlassStyleSettingsSection: View {
 
     private var note: String {
         #if os(macOS)
-        "「透明」は、色の付かない平たいガラスです。クイック翻訳のパネルと翻訳画面の両方に使い、ウインドウの後ろの色が透けて見えます。"
+        "「透明」は、色の付かない平たいガラスです。クイック翻訳のパネルと翻訳画面の両方に使います。"
         #else
         "「透明」は、ホーム画面でフォルダを開いたときのような、色の付かない平たいガラスです。"
         #endif
@@ -85,23 +85,20 @@ struct TranslatorCanvas: View {
     var body: some View {
         let dark = colorScheme == .dark
         if style == .clear, !reduceTransparency {
-            #if os(macOS)
-            // ダークで後ろが明るいときも、白い文字を読めるようにする
-            WindowBackdrop().overlay(.black.opacity(dark ? 0.36 : 0))
-            #else
-            // iPhone ではアプリの後ろが見えないので、ぼかした壁紙のような色を敷いて、ガラスに透けさせる
+            // iPhone ではアプリの後ろが見えないので、ぼかした壁紙のような色を敷いて、ガラスに透けさせる。Mac も同じ色にする
             BlurredWallpaper(dark: dark)
-            #endif
         } else {
             TranslationSlab.canvas(dark: dark)
         }
     }
 }
 
-#if os(iOS)
 /// アイコンの色のにじみを散らした、ぼかした壁紙のような地
 private struct BlurredWallpaper: View {
     let dark: Bool
+
+    /// iPhone の画面の大きさで描いて引き伸ばす。横長の Mac のウインドウでも、色の混ざり方が iPhone と同じになる
+    private static let size = CGSize(width: 390, height: 844)
 
     /// 色と、画面に対する中心と半径 (半径は幅に対する割合)
     private static let blobs: [(color: Int, x: CGFloat, y: CGFloat, radius: CGFloat)] = [
@@ -119,26 +116,13 @@ private struct BlurredWallpaper: View {
                     RadialGradient(
                         colors: [color.opacity(dark ? 0.42 : 0.6), color.opacity(dark ? 0.16 : 0.24), color.opacity(0)],
                         center: UnitPoint(x: blob.x, y: blob.y),
-                        startRadius: 0, endRadius: proxy.size.width * blob.radius)
+                        startRadius: 0, endRadius: Self.size.width * blob.radius)
                 }
             }
+            .frame(width: Self.size.width, height: Self.size.height)
+            .scaleEffect(
+                x: proxy.size.width / Self.size.width, y: proxy.size.height / Self.size.height, anchor: .topLeading)
         }
         .accessibilityHidden(true)
     }
 }
-#endif
-
-#if os(macOS)
-/// ウインドウの後ろをぼかして見せる
-private struct WindowBackdrop: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .fullScreenUI
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
-}
-#endif

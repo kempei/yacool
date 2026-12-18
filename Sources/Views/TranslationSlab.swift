@@ -4,11 +4,6 @@ import SwiftUI
 /// 色はアプリのアイコンと同じ、原文の青から訳文の桃色への移ろい
 struct TranslationSlab: View {
     static let radius: CGFloat = 26
-    #if os(iOS)
-    private static let flatWash = 0.02
-    #else
-    private static let flatWash = 0.16
-    #endif
     /// 翻訳中。縁を光が回る
     let active: Bool
     @AppStorage(GlassStyle.defaultsKey) private var style = GlassStyle.color
@@ -32,9 +27,8 @@ struct TranslationSlab: View {
     /// 後ろの地が透ける、色の付かない平たいガラス。翻訳中だけ縁を光が回る
     private func flat(_ shape: RoundedRectangle, dark: Bool) -> some View {
         Group {
-            let wash = Color.white.opacity(reduceTransparency ? (dark ? 0.06 : 0.9) : (dark ? 0.06 : Self.flatWash))
-            #if os(iOS)
-            if #available(iOS 26, *), !reduceTransparency {
+            let wash = Color.white.opacity(reduceTransparency ? (dark ? 0.06 : 0.9) : (dark ? 0.06 : 0.02))
+            if #available(iOS 26, macOS 26, *), !reduceTransparency {
                 // 縁で後ろの色が曲がって見える
                 shape.fill(wash).glassEffect(.clear, in: shape)
                     // ライトのガラスは白く濁る。後ろは文字のない地なので、大きく薄めてよい
@@ -42,10 +36,6 @@ struct TranslationSlab: View {
             } else {
                 shape.fill(wash)
             }
-            #else
-            // Mac では地がすでにウインドウの後ろをぼかしたガラスなので、明るさだけを重ねる
-            shape.fill(wash)
-            #endif
         }
             .overlay {
                 SlabGlint(active: active && !reduceMotion, resting: 0, moving: dark ? 0.35 : 0.5)
